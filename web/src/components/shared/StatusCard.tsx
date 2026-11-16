@@ -5,7 +5,7 @@
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import type { ToolFailure } from '../../hooks';
+import { type ToolFailure, useToolMeta } from '../../hooks';
 import { classNames } from '../../utils/lib';
 import Card from './Card';
 
@@ -15,9 +15,16 @@ interface StatusCardProps {
   message?: string;
 }
 
+/** UI-only _meta key of an error result that is no failure (mcp-app-helpers.ts on the server) */
+const NOTICE_META_KEY = 'timesheet/notice';
+
 export default function StatusCard({ status, message }: StatusCardProps) {
   const { t } = useTranslation();
-  const failed = status === 'error';
+  // The tool did nothing because the project it was given is not settled yet: the assistant asks
+  // the user, so the card says that calmly.
+  const projectUnclear = useToolMeta<string>(NOTICE_META_KEY) === 'project' && status === 'error' && !message;
+  const failed = status === 'error' && !projectUnclear;
+  const fallback = projectUnclear ? t('common.projectUnclear') : failed ? t('common.failed') : t('common.cancelled');
 
   return (
     <Card tone="plain" className="p-4">
@@ -25,7 +32,7 @@ export default function StatusCard({ status, message }: StatusCardProps) {
         className={classNames('m-0 text-body-small', failed ? 'text-accent-danger' : 'text-secondary')}
         role={failed ? 'alert' : 'status'}
       >
-        {message ?? (failed ? t('common.failed') : t('common.cancelled'))}
+        {message ?? fallback}
       </p>
     </Card>
   );

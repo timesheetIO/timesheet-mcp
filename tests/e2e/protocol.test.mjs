@@ -102,11 +102,13 @@ describe('stdio', () => {
     const byId = Object.fromEntries(messages.map((m) => [m.id, m]));
     assert.equal(byId[1].result.protocolVersion, LEGACY_VERSION);
     assert.deepEqual(byId[1].result.capabilities.extensions, { 'io.modelcontextprotocol/ui': {}, 'io.modelcontextprotocol/events': {} });
+    // How to use the tools, for hosts that hand the server's instructions to the model
+    assert.match(byId[1].result.instructions, /show_timer/);
     assert.equal(byId[2].result.tools.length, 50);
     assert.equal(byId[2].result.nextCursor, '50');
     assert.equal(byId[3].result.tools.length, 50);
     assert.equal(byId[3].result.nextCursor, '100');
-    assert.equal(byId[4].result.tools.length, 25);
+    assert.equal(byId[4].result.tools.length, 30);
     assert.equal(byId[4].result.nextCursor, undefined);
     for (const message of messages) {
       assert.equal('ttlMs' in (message.result ?? {}), false, 'no cache hints on 2025 responses');
@@ -131,7 +133,7 @@ describe('stdio', () => {
         assert.equal(client.getProtocolEra(), era);
         // The v2 client follows the cursors itself
         const all = await client.listTools();
-        assert.equal(all.tools.length, 125);
+        assert.equal(all.tools.length, 130);
         const result = await client.callTool({ name: 'timer_status', arguments: {} });
         assert.equal(result.isError, true);
         assert.match(result.content[0].text, /401/);
@@ -218,10 +220,10 @@ describe('http', () => {
       return rpcMessages(response.headers.get('content-type'), await response.text())[0];
     };
 
-    // 125 tools, less auth_configure, which the hosted endpoint does not offer
+    // 130 tools, less auth_configure, which the hosted endpoint does not offer
     const pages = [await call(2, 'tools/list', {}), await call(3, 'tools/list', { cursor: '50' }), await call(4, 'tools/list', { cursor: '100' })];
-    assert.deepEqual(pages.map((p) => p.result.tools.length), [50, 50, 24]);
-    assert.equal(pages.flatMap((p) => p.result.tools).length, 124);
+    assert.deepEqual(pages.map((p) => p.result.tools.length), [50, 50, 29]);
+    assert.equal(pages.flatMap((p) => p.result.tools).length, 129);
     assert.ok(!pages.flatMap((p) => p.result.tools).some((tool) => tool.name === 'auth_configure'));
 
     // ChatGPT's review: every tool names its sign-in, and only tools that reach any email address are open-world
@@ -271,7 +273,7 @@ describe('http', () => {
       try {
         assert.equal(client.getProtocolEra(), 'modern');
         const tools = await client.listTools();
-        assert.equal(tools.tools.length, 124);
+        assert.equal(tools.tools.length, 129);
         const widget = await client.readResource({ uri: 'ui://timesheet/Statistics.html' });
         assert.equal(widget.contents[0].mimeType, 'text/html;profile=mcp-app');
         const result = await client.callTool({ name: 'timer_status', arguments: {} });

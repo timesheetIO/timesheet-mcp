@@ -108,26 +108,44 @@ function withAnnotationTitles<T extends Record<string, unknown>>(tools: T[]): T[
   });
 }
 
-export const TOOL_DEFINITIONS: readonly Tool[] = applyToolUiMeta(withAnnotationTitles([
+/**
+ * The project of timer_start and task_create, by name or by ID. The name is the usual way: the
+ * server finds the project (project-resolver.ts), so the model makes one call instead of a lookup
+ * and the action.
+ */
+const PROJECT_REFERENCE_PROPERTIES = {
+  project: {
+    type: 'string',
+    description: 'The project\'s name as the request gives it, such as "Website redesign". A timer or an entry is named after its project: in a request for "the Acme timer", the project is "Acme". Upper and lower case, spaces and hyphens don\'t have to match. Leave it out when the request names no project. Use this or projectId.',
+  },
+  projectId: {
+    type: 'string',
+    description: 'The project\'s ID, when an earlier result already gave it. Use this or project.',
+  },
+} as const;
+
+type ToolEntry = { name: string; _meta?: Record<string, unknown> } & Record<string, unknown>;
+
+const CORE_TOOLS = [
   // Timer Management Tools
   {
     name: 'timer_start',
     title: 'Start Timer',
-    description: 'Use this when the user wants to begin tracking time on a specific project. The user can optionally specify a custom start time in the past, otherwise it defaults to now.',
+    description: 'Use this when the user wants to start tracking time on a project. Takes the project by its name (`project`) or by its ID (`projectId`), so it needs no project_list or timer_status call first: if the name matches no project or several, or a timer is already running, nothing is started and the result says why. The timer starts now unless `startDateTime` gives an earlier time.',
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: {
-          type: 'string',
-          description: 'The unique identifier of the project to track time for. Use project_list to find available projects.',
-        },
+        ...PROJECT_REFERENCE_PROPERTIES,
         startDateTime: {
           type: 'string',
           format: 'date-time',
           description: 'Optional start time in ISO 8601 format (e.g., "2025-10-08T10:30:00Z"). If not provided, uses current time.',
         },
+        description: {
+          type: 'string',
+          description: 'What the work is, such as "Answering tickets", when the request says so next to the project. Saved as the description of the entry. Never the name of the timer or the project. Leave it out when it is not known.',
+        },
       },
-      required: ['projectId'],
     },
     outputSchema: TIMER_OUTPUT_SCHEMA,
     annotations: {
@@ -139,7 +157,7 @@ export const TOOL_DEFINITIONS: readonly Tool[] = applyToolUiMeta(withAnnotationT
   {
     name: 'timer_stop',
     title: 'Stop Timer',
-    description: 'Use this when the user wants to stop the currently active timer and complete the time tracking session. The user can optionally specify when the timer should be stopped.',
+    description: 'Use this when the user wants to stop the running timer and save the time entry. It needs no timer_status call first: if no timer is running, the result says so. The timer stops now unless `endDateTime` gives another time.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -147,6 +165,10 @@ export const TOOL_DEFINITIONS: readonly Tool[] = applyToolUiMeta(withAnnotationT
           type: 'string',
           format: 'date-time',
           description: 'Optional end time in ISO 8601 format (e.g., "2025-10-08T18:00:00Z"). If not provided, uses current time.',
+        },
+        description: {
+          type: 'string',
+          description: 'What the user worked on, saved as the description of the entry. Leave it out to keep the description the timer has.',
         },
       },
     },
@@ -202,7 +224,7 @@ export const TOOL_DEFINITIONS: readonly Tool[] = applyToolUiMeta(withAnnotationT
   {
     name: 'timer_status',
     title: 'Get Timer Status',
-    description: 'Use this when the user wants to check the current state of their timer, including whether it\'s running, paused, or stopped, and details about the active task.',
+    description: 'Returns the timer\'s state to you: running, paused or stopped, with the project, the start time and the entry\'s ID. It shows nothing to the user: use it when another step needs the state. show_timer is the tool that shows the user their timer. timer_start, timer_stop, timer_pause and timer_resume report the state themselves, so they need no timer_status call first.',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -538,7 +560,7 @@ export const TOOL_DEFINITIONS: readonly Tool[] = applyToolUiMeta(withAnnotationT
   {
     name: 'project_list',
     title: 'List Projects',
-    description: 'Use this when the user wants to view their projects. Returns one page at a time: set limit to the number of projects wanted and page through the rest instead of loading all of them. Supports filtering by team, status, date ranges, and text search.',
+    description: 'Returns the user\'s projects to you, with their IDs. It shows nothing to the user: use it to find a project\'s ID or to answer a question about projects. show_projects is the tool that shows the user their projects. Returns one page at a time: set limit to the number of projects wanted and page through the rest instead of loading all of them. Supports filtering by team, status, date ranges, and text search.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -781,7 +803,7 @@ export const TOOL_DEFINITIONS: readonly Tool[] = applyToolUiMeta(withAnnotationT
   {
     name: 'project_get',
     title: 'Get Project',
-    description: 'Use this when the user wants to view detailed information about a specific project.',
+    description: 'Returns one project\'s details to you. It shows nothing to the user. Use it when you need a project\'s current values, such as before an update.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -829,7 +851,7 @@ export const TOOL_DEFINITIONS: readonly Tool[] = applyToolUiMeta(withAnnotationT
   {
     name: 'task_list',
     title: 'List Tasks',
-    description: 'Use this when the user wants to view their time entries. Returns one page at a time: set limit to the number of entries wanted and page through the rest instead of loading all of them. Supports extensive filtering by organization, team, project, user, tags, and more.',
+    description: 'Returns time entries to you, with their IDs. It shows nothing to the user: use it to find the entry to change or delete, or to work with the entries yourself. show_time_entries is the tool that shows the user their time entries. Returns one page at a time: set limit to the number of entries wanted and page through the rest instead of loading all of them. Supports extensive filtering by organization, team, project, user, tags, and more.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -979,14 +1001,11 @@ export const TOOL_DEFINITIONS: readonly Tool[] = applyToolUiMeta(withAnnotationT
   {
     name: 'task_create',
     title: 'Create Task',
-    description: 'Use this when the user wants to manually create a time entry for past work, rather than using the timer.',
+    description: 'Use this when the user wants to add a time entry for work that is already done, instead of using the timer. Takes the project by its name (`project`) or by its ID (`projectId`), so it needs no project_list call first: if the name matches no project or several, nothing is created and the result lists the candidates.',
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: {
-          type: 'string',
-          description: 'The project ID this task belongs to',
-        },
+        ...PROJECT_REFERENCE_PROPERTIES,
         startDateTime: {
           type: 'string',
           format: 'date-time',
@@ -1006,7 +1025,7 @@ export const TOOL_DEFINITIONS: readonly Tool[] = applyToolUiMeta(withAnnotationT
           description: 'Whether this task should be billable to the client. Defaults to project setting.',
         },
       },
-      required: ['projectId', 'startDateTime'],
+      required: ['startDateTime'],
     },
     outputSchema: {
       type: 'object',
@@ -1136,7 +1155,7 @@ export const TOOL_DEFINITIONS: readonly Tool[] = applyToolUiMeta(withAnnotationT
   {
     name: 'task_get',
     title: 'Get Task',
-    description: 'Use this when the user wants to view detailed information about a specific time entry/task.',
+    description: 'Returns one time entry\'s details to you. It shows nothing to the user. Use it when you need an entry\'s current values, such as before an update.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1688,7 +1707,7 @@ export const TOOL_DEFINITIONS: readonly Tool[] = applyToolUiMeta(withAnnotationT
   {
     name: 'export_template_list',
     title: 'List Export Templates',
-    description: 'Use this when the user wants to see their saved export templates for quick recurring exports.',
+    description: 'Returns the user\'s saved export templates to you, with their IDs. It shows nothing to the user: use it to find the template for export_from_template. show_export_templates is the tool that shows the user their templates.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1879,7 +1898,7 @@ export const TOOL_DEFINITIONS: readonly Tool[] = applyToolUiMeta(withAnnotationT
   {
     name: 'statistics_get',
     title: 'Get Statistics',
-    description: 'Use this when the user wants to see time tracking statistics, summaries, or reports for a date range of up to one year (366 days). For a longer period, call it once per year. Returns aggregated totals, project breakdowns, and daily/weekly hour charts. The totals include the running timer\'s time so far when it matches the filters.',
+    description: 'Returns the hours of a date range to you: totals, the billable share, the breakdown by project and the hours per day. It shows nothing to the user: use it when you need the numbers for something else, such as comparing periods, a calculation, or a report you write. show_statistics is the tool that answers the user\'s question about their hours with a card. Covers up to one year (366 days) per call; for a longer period, call it once per year. The totals include the running timer\'s time so far when it matches the filters.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1957,8 +1976,64 @@ export const TOOL_DEFINITIONS: readonly Tool[] = applyToolUiMeta(withAnnotationT
       openWorldHint: false,
     },
   },
+] as ToolEntry[];
+
+/**
+ * A show_* tool: a data tool with a widget (TOOL_WIDGET_LINKS). It takes the same input and
+ * returns the same result as the data tool, so the model calls one of the two, never both: the
+ * show tool to show the user something, the data tool when it needs the values itself.
+ */
+function showTool(dataTool: string, name: string, title: string, description: string): ToolEntry {
+  const source = CORE_TOOLS.find((tool) => tool.name === dataTool);
+  if (!source) {
+    throw new Error(`${name}: there is no data tool ${dataTool}`);
+  }
+  return { ...source, name, title, description };
+}
+
+/** The data tool behind each show tool, which runs the same handler. */
+export const SHOW_TOOL_SOURCES: Readonly<Record<string, string>> = {
+  show_timer: 'timer_status',
+  show_projects: 'project_list',
+  show_time_entries: 'task_list',
+  show_statistics: 'statistics_get',
+  show_export_templates: 'export_template_list',
+};
+
+const SHOW_TOOLS = [
+  showTool(SHOW_TOOL_SOURCES.show_timer, 'show_timer', 'Show Timer',
+    'Use this when the user wants to know what is running or to see their timer. Shows the timer as a card: the running entry with buttons to pause and stop it, or a project picker to start one. Returns the same data as timer_status, so one call is enough.'),
+  showTool(SHOW_TOOL_SOURCES.show_projects, 'show_projects', 'Show Projects',
+    'Use this when the user wants to see or list their projects. Shows them as a card. Takes the same filters and returns the same data as project_list, so one call is enough. To find a project\'s ID for another step, project_list is the tool: it shows nothing.'),
+  showTool(SHOW_TOOL_SOURCES.show_time_entries, 'show_time_entries', 'Show Time Entries',
+    'Use this when the user wants to see their time entries, such as what they tracked today or last week. Shows them as a card, grouped by day. Takes the same filters and returns the same data as task_list, so one call is enough. To find the entry to change or delete, task_list is the tool: it shows nothing.'),
+  showTool(SHOW_TOOL_SOURCES.show_statistics, 'show_statistics', 'Show Statistics',
+    'Use this when the user wants to know their hours in a period, such as how much they tracked this week or the hours per project last month. Shows the totals, the breakdown by project and the hours per day as a card. Takes the same filters and returns the same numbers as statistics_get, so one call is enough. Covers up to one year (366 days) per call. The totals include the running timer\'s time so far when it matches the filters.'),
+  showTool(SHOW_TOOL_SOURCES.show_export_templates, 'show_export_templates', 'Show Export Templates',
+    'Use this when the user wants to see their saved export templates. Shows them as a card, where the user picks a template and a period and creates the export. Returns the same data as export_template_list, so one call is enough.'),
+];
+
+export const TOOL_DEFINITIONS: readonly Tool[] = applyToolUiMeta(withAnnotationTitles([
+  ...SHOW_TOOLS,
+  ...CORE_TOOLS,
   ...EXTENDED_TOOL_DEFINITIONS,
-] as Array<{ name: string; _meta?: Record<string, unknown> } & Record<string, unknown>>)) as unknown as Tool[];
+] as ToolEntry[])) as unknown as Tool[];
+
+/**
+ * How to use the tools, sent with `initialize` and `server/discover`. Hosts hand it to the model
+ * next to the tool list, also for users who have the connector without the Timesheet plugin.
+ */
+export const SERVER_INSTRUCTIONS = [
+  'Timesheet is a time tracking service: a timer, time entries on projects, hours, exports, absences and team data.',
+  '',
+  'In apps that show cards, every action tool (such as timer_start, task_create and the update tools) and every show_* tool adds one card to the conversation. So use as few calls as the request needs:',
+  '- To start the timer or add a time entry, call timer_start or task_create directly with the project\'s name in `project`. They need no timer_status or project_list call first: the result says when a timer is already running, or when the name matches no project or several.',
+  '- The list, get and status tools return data to you and show nothing to the user. Use them when you need an ID or a value for another step.',
+  '- To show the user their timer, projects, time entries, hours or export templates, call the matching show tool once, directly with the filters: show_timer, show_projects, show_time_entries, show_statistics or show_export_templates. It returns the same data as the list tool, so one call is enough.',
+  '- A card shows the details, so one or two sentences are enough as the answer, without every value on it.',
+  '',
+  'Take IDs only from tool results, and don\'t show them to the user unless they ask.',
+].join('\n');
 
 /** outputSchema per tool name, for projecting tools/call results through the protocol codec. */
 export const TOOL_OUTPUT_SCHEMAS: ReadonlyMap<string, Tool['outputSchema']> = new Map(

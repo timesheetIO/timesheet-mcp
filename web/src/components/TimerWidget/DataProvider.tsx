@@ -18,6 +18,7 @@ import type {ExtendedTimer, TimerTask} from '../../utils/types';
 import {STOPPED_TASK_META_KEY, useTimerOperations, useProjectOperations} from '../../utils/timesheet-hooks';
 import {
   OBSERVED_AT_META_KEY,
+  TIMER_META_KEY,
   type TimerSnapshot,
   belongsTo,
   claimRefresh,
@@ -132,7 +133,10 @@ export function DataProvider({
 }) {
   const timerOps = useTimerOperations();
   const projectOps = useProjectOperations();
-  const pushed = useToolOutput<ExtendedTimer>();
+  // A timer_start that started nothing is an error result that carries the timer as it is: the
+  // card then shows the timer that already runs, or the project picker, in place of a failure.
+  const refusedTimer = useToolMeta<ExtendedTimer>(TIMER_META_KEY);
+  const pushed = useToolOutput<ExtendedTimer>() ?? refusedTimer ?? null;
   const pushedStoppedTask = useToolMeta<TimerTask>(STOPPED_TASK_META_KEY);
   const pushedObservedAt = useToolMeta<number>(OBSERVED_AT_META_KEY);
   const toolFailure = useToolFailure();

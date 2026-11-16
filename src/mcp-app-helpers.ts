@@ -51,6 +51,8 @@ const RESOURCE_URI_PREFIX = 'ui://timesheet';
 
 /**
  * Every widget the server ships. Resources, the widget build and the tool links all use this list.
+ * No tool links to ProjectCard any more (project_get shows nothing); it stays a resource for the
+ * conversations that already show one.
  */
 export const WIDGET_NAMES = [
   'TimerWidget',
@@ -129,29 +131,32 @@ interface ToolWidgetLink {
 /**
  * Which widget renders which tool's result. The single source of truth: tools/list stamps the
  * descriptor `_meta` from this table for tools defined in index.ts and extended-tools.ts alike.
+ *
+ * A host mounts a widget for every call of a linked tool, and nothing in MCP Apps skips one call.
+ * So only two kinds of tools are linked: actions, which confirm what they did, and the show_*
+ * tools, which the model calls when the user asks to see something. The list, get and status
+ * tools have no widget: models call them to look up IDs before an action, and each of those calls
+ * used to leave a card in the conversation.
  */
 export const TOOL_WIDGET_LINKS: Record<string, ToolWidgetLink> = {
   timer_start: { widget: 'TimerWidget', invoking: 'Starting the timer', invoked: 'Timer started' },
   timer_stop: { widget: 'TimerWidget', invoking: 'Stopping the timer', invoked: 'Timer stopped' },
   timer_pause: { widget: 'TimerWidget', invoking: 'Pausing the timer', invoked: 'Timer paused' },
   timer_resume: { widget: 'TimerWidget', invoking: 'Resuming the timer', invoked: 'Timer resumed' },
-  timer_status: { widget: 'TimerWidget', invoking: 'Checking the timer', invoked: 'Timer checked' },
   timer_update: { widget: 'TimerWidget', invoking: 'Updating the timer', invoked: 'Timer updated' },
   timer_panel: { widget: 'TimerWidget', invoking: 'Opening the timer', invoked: 'Timer opened', entrypoint: 'thread' },
   timer_sidebar: { widget: 'TimerWidget', invoking: 'Opening the timer', invoked: 'Timer opened', entrypoint: 'global' },
-  project_list: { widget: 'ProjectList', invoking: 'Loading projects', invoked: 'Projects loaded' },
-  project_get: { widget: 'ProjectCard', invoking: 'Loading the project', invoked: 'Project loaded' },
-  task_list: { widget: 'TaskList', invoking: 'Loading time entries', invoked: 'Time entries loaded' },
-  task_get: { widget: 'TaskCard', invoking: 'Loading the time entry', invoked: 'Time entry loaded' },
+  show_timer: { widget: 'TimerWidget', invoking: 'Checking the timer', invoked: 'Timer checked' },
+  show_projects: { widget: 'ProjectList', invoking: 'Loading projects', invoked: 'Projects loaded' },
+  show_time_entries: { widget: 'TaskList', invoking: 'Loading time entries', invoked: 'Time entries loaded' },
+  show_statistics: { widget: 'Statistics', invoking: 'Adding up your hours', invoked: 'Hours added up' },
+  show_export_templates: { widget: 'ExportWidget', invoking: 'Loading export templates', invoked: 'Export templates loaded' },
   task_create: { widget: 'TaskCard', invoking: 'Adding the time entry', invoked: 'Time entry added' },
   task_update: { widget: 'TaskCard', invoking: 'Updating the time entry', invoked: 'Time entry updated' },
-  statistics_get: { widget: 'Statistics', invoking: 'Adding up your hours', invoked: 'Hours added up' },
-  export_template_list: { widget: 'ExportWidget', invoking: 'Loading export templates', invoked: 'Export templates loaded' },
   export_generate: { widget: 'ResultCard', invoking: 'Creating the export', invoked: 'Export ready' },
   export_send: { widget: 'ResultCard', invoking: 'Sending the export', invoked: 'Export sent' },
   export_from_template: { widget: 'ResultCard', invoking: 'Creating the export from the template', invoked: 'Export ready' },
   absence_create: { widget: 'ResultCard', invoking: 'Requesting the absence', invoked: 'Absence requested' },
-  absence_get: { widget: 'ResultCard', invoking: 'Loading the absence', invoked: 'Absence loaded' },
   absence_update: { widget: 'ResultCard', invoking: 'Updating the absence', invoked: 'Absence updated' },
   absence_approve: { widget: 'ResultCard', invoking: 'Approving the absence', invoked: 'Absence approved' },
   absence_reject: { widget: 'ResultCard', invoking: 'Rejecting the absence', invoked: 'Absence rejected' },
@@ -348,6 +353,18 @@ export const STOPPED_TASK_META_KEY = 'timesheet/stoppedTask';
  */
 export const OBSERVED_AT_META_KEY = 'timesheet/observedAt';
 
+/**
+ * UI-only, on an error result: the timer as it is, when timer_start started nothing. The widget
+ * shows it in place of a failure: the timer that already runs, or the project picker.
+ */
+export const TIMER_META_KEY = 'timesheet/timer';
+
+/**
+ * UI-only, on an error result: why nothing happened, when the reason is not a failure. `project`:
+ * the project named in the call is not settled yet, and the model asks the user.
+ */
+export const NOTICE_META_KEY = 'timesheet/notice';
+
 export function formatTimerResponse(timerData: any, profile?: any, settings?: any, toolName?: string, stoppedTask?: any) {
   let textContent = `Timer status: ${timerData.status}`;
 
@@ -397,6 +414,20 @@ export function formatTimerResponse(timerData: any, profile?: any, settings?: an
   }
   if (stoppedTask) {
     meta[STOPPED_TASK_META_KEY] = stoppedTask;
+  }
+  return { ...result, _meta: meta };
+}
+
+/**
+ * timer_start started nothing: the text says why to the model, and the widget gets the timer as it
+ * is. An error result, so no host reports a started timer.
+ */
+export function formatTimerRefusal(text: string, timerData: any, profile?: any, settings?: any) {
+  const result = withUiData({ content: [{ type: 'text', text }], isError: true }, profile, settings);
+  const meta: Record<string, unknown> = { ...(result as any)._meta, [TOOL_META_KEY]: 'timer_start' };
+  if (timerData) {
+    meta[TIMER_META_KEY] = timerData;
+    meta[OBSERVED_AT_META_KEY] = Date.now();
   }
   return { ...result, _meta: meta };
 }

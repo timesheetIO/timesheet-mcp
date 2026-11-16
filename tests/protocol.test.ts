@@ -80,9 +80,9 @@ describe('paginate', () => {
 });
 
 describe('tool definitions', () => {
-  test('125 tools with unique names, pageable in three pages', () => {
+  test('130 tools with unique names, pageable in three pages', () => {
     const names = TOOL_DEFINITIONS.map((tool) => tool.name);
-    expect(names).toHaveLength(125);
+    expect(names).toHaveLength(130);
     expect(new Set(names).size).toBe(names.length);
     expect(Math.ceil(names.length / TOOLS_LIST_PAGE_SIZE)).toBe(3);
   });

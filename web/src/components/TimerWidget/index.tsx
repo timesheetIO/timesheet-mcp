@@ -1,6 +1,6 @@
 /**
  * TimerWidget - the timer as a compact card, with forms for breaks, expenses and notes.
- * Renders for timer_start, timer_stop, timer_pause, timer_resume, timer_status and timer_update.
+ * Renders for timer_start, timer_stop, timer_pause, timer_resume, timer_update and show_timer.
  */
 
 import React, {useEffect, useRef} from 'react';
@@ -55,7 +55,8 @@ function ViewRenderer() {
       // A finished entry is worth a summary right after it was stopped: timer_stop sends the
       // entry it saved (older servers kept it on the timer). Asked for the status with nothing
       // running, the user wants to start something instead.
-      const showSummary = !!stoppedTask || (!!timer?.task && (toolName !== 'timer_status' || changedInWidget));
+      const askedForStatus = toolName === 'show_timer' || toolName === 'timer_status';
+      const showSummary = !!stoppedTask || (!!timer?.task && (!askedForStatus || changedInWidget));
       if (active || showSummary) {
         return <TimerCard />;
       }

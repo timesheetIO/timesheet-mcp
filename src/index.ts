@@ -16,6 +16,8 @@ import { pathToFileURL } from 'url';
 import { realpathSync } from 'fs';
 import {
   formatTimerResponse,
+  formatTimerRefusal,
+  NOTICE_META_KEY,
   formatProjectListResponse,
   formatProjectCardResponse,
   formatTaskListResponse,
@@ -42,7 +44,8 @@ import {
 } from './mcp-app-helpers.js';
 import { dispatchExtendedTool } from './extended-tools.js';
 import { EVENTS_EXTENSION_ID, registerEventHandlers } from './events.js';
-import { TOOL_DEFINITIONS, TOOL_OUTPUT_SCHEMAS } from './tool-definitions.js';
+import { SERVER_INSTRUCTIONS, TOOL_DEFINITIONS, TOOL_OUTPUT_SCHEMAS } from './tool-definitions.js';
+import { describeUnresolvedProject, projectKey, resolveProject, type ProjectSearch } from './project-resolver.js';
 import { computeStatistics, EMPTY_BREAKDOWN, runningShare, type StatisticsFilter, validateStatisticsRange, withCalendarDates } from './statistics.js';
 
 dotenv.config();
@@ -99,6 +102,9 @@ function projectRecord(project: any): RecordCard {
 /** A tool argument refused before the API is called; the model reads the message. */
 class ToolInputError extends Error {}
 
+/** Added to a result whose call named the project only as the description (see findProject). */
+const DESCRIPTION_WAS_PROJECT = '\nThe description named the project, so it was taken as the project and not saved as a description.';
+
 /**
  * The settings an export and an export template share, from a tool's arguments. A left-out setting
  * stays undefined and so is left out of the request: the default for an export or a new template,
@@ -151,6 +157,7 @@ export class TimesheetMCPServer {
           // MCP Events as the earlier design sketch declares it, which ChatGPT reads
           events: {},
         } as ServerCapabilities,
+        instructions: SERVER_INSTRUCTIONS,
         // Protocol 2026-07-28 only: how long clients may cache the static lists and widgets
         cacheHints: CACHE_HINTS,
       }
@@ -319,7 +326,8 @@ export class TimesheetMCPServer {
       case 'timer_resume':
         return this.handleTimerResume(args);
       case 'timer_status':
-        return this.handleTimerStatus();
+      case 'show_timer':
+        return this.handleTimerStatus(name);
       case 'timer_update':
         return this.handleTimerUpdate(args);
       case 'timer_panel':
@@ -340,6 +348,7 @@ export class TimesheetMCPServer {
 
       // Project operations
       case 'project_list':
+      case 'show_projects':
         return this.handleProjectList(args);
       case 'project_create':
         return this.handleProjectCreate(args);
@@ -352,6 +361,7 @@ export class TimesheetMCPServer {
 
       // Task operations
       case 'task_list':
+      case 'show_time_entries':
         return this.handleTaskList(args);
       case 'task_create':
         return this.handleTaskCreate(args);
@@ -364,6 +374,7 @@ export class TimesheetMCPServer {
 
       // Statistics
       case 'statistics_get':
+      case 'show_statistics':
         return this.handleStatisticsGet(args);
 
       // Authentication
@@ -412,6 +423,7 @@ export class TimesheetMCPServer {
 
       // Reports API - Export Templates
       case 'export_template_list':
+      case 'show_export_templates':
         return this.handleExportTemplateList(args);
       case 'export_template_get':
         return this.handleExportTemplateGet(args);
@@ -430,28 +442,130 @@ export class TimesheetMCPServer {
   // Timer handlers
   private async handleTimerStart(args: any) {
     const client = this.getClient();
-    const { projectId, startDateTime } = args;
+    const { startDateTime } = args;
 
     try {
-      const [timer, userData] = await Promise.all([
-        client.timer.start({ projectId, startDateTime }),
-        this.getProfileAndSettings(),
-      ]);
-      const timerData = this.formatCompleteTimerData(timer);
-      return formatTimerResponse(timerData, userData.profile, userData.settings, 'timer_start');
+      const project = await this.findProject(args, 'No timer was started.');
+      if ('refusal' in project) {
+        return await this.timerNotStarted(project.refusal);
+      }
+      const description = project.descriptionIsProject ? undefined : args.description;
+
+      // Read alongside the start; it never rejects
+      const userDataRead = this.getProfileAndSettings();
+      let timer;
+      try {
+        timer = await client.timer.start({ projectId: project.id, startDateTime });
+      } catch (error) {
+        // The API starts no second timer (400). Say which one runs instead of its bare refusal.
+        const running = error instanceof TimesheetApiError && error.statusCode === 400
+          ? await client.timer.get().catch(() => undefined)
+          : undefined;
+        if (running && running.status !== 'stopped') {
+          return await this.timerNotStarted('', running, project.id);
+        }
+        throw error;
+      }
+
+      // The API takes no description with the start. One that cannot be saved leaves the timer running.
+      let note = project.descriptionIsProject ? DESCRIPTION_WAS_PROJECT : '';
+      if (typeof description === 'string' && description) {
+        try {
+          timer = await client.timer.update({ description });
+        } catch (error) {
+          console.error('[MCP] The timer started, but its description could not be saved:', error);
+          note = '\nThe timer started, but the description could not be saved. Set it with timer_update.';
+        }
+      }
+
+      const userData = await userDataRead;
+      const result = formatTimerResponse(this.formatCompleteTimerData(timer), userData.profile, userData.settings, 'timer_start');
+      return note ? { ...result, content: [{ type: 'text', text: result.content[0].text + note }] } : result;
     } catch (error) {
       return this.handleApiError(error);
     }
   }
 
+  /**
+   * The project a call names: its ID as given, or the active project its name means. A name that
+   * means no project or several is refused with the candidates, for the model to ask the user.
+   * `nothing` says what did not happen, such as "No timer was started."
+   *
+   * A call without a project whose description is exactly a project's name means that project:
+   * models put the name of "the Acme timer" into `description` at times. The description is then
+   * the project and not saved (`descriptionIsProject`).
+   */
+  private async findProject(args: any, nothing: string): Promise<{ id: string; descriptionIsProject?: boolean } | { refusal: string }> {
+    if (typeof args.projectId === 'string' && args.projectId) {
+      return { id: args.projectId };
+    }
+    const client = this.getClient();
+    const named = typeof args.project === 'string' ? args.project.trim() : '';
+    const described = !named && typeof args.description === 'string' ? args.description.trim() : '';
+    const name = named || described;
+    const unnamed = { refusal: `No project was named. ${nothing} Ask the user which project, then pass its name in \`project\`.` };
+    if (!name) {
+      return unnamed;
+    }
+    const search: ProjectSearch = async (query) => {
+      const page = await client.projects.search({ search: query, status: 'active', sort: 'alpha', order: 'asc', limit: 50 });
+      return {
+        items: page.items.map((p: any) => ({ id: p.id, title: p.title, employer: p.employer })),
+        count: page.params?.count ?? page.items.length,
+      };
+    };
+    const match = await resolveProject(search, name);
+    if (described) {
+      return 'project' in match && projectKey(match.project.title) === projectKey(described)
+        ? { id: match.project.id, descriptionIsProject: true }
+        : unnamed;
+    }
+    return 'project' in match
+      ? { id: match.project.id }
+      : { refusal: describeUnresolvedProject(name, match.candidates, match.more, nothing) };
+  }
+
+  /**
+   * The result of a timer_start that started nothing: an error for the model, with the reason, and
+   * the timer as it is for the widget, which shows the running timer or the project picker.
+   * `reason` is why the project was not settled; without one, the running timer is the reason.
+   */
+  private async timerNotStarted(reason: string, running?: any, projectId?: string) {
+    const [timer, userData] = await Promise.all([
+      running ?? this.getClient().timer.get().catch(() => undefined),
+      this.getProfileAndSettings(),
+    ]);
+    const lines = reason ? [reason] : [];
+    if (timer && timer.status !== 'stopped') {
+      const project = timer.task?.project;
+      const on = project?.title ? ` on ${project.title} (ID: ${project.id})` : '';
+      const since = timer.task?.startDateTime ? `, started ${timer.task.startDateTime}` : '';
+      let next = 'It has to be stopped before another one can start.';
+      if (!reason) {
+        next = projectId && project?.id === projectId
+          ? 'No second timer was started. That is the project the user asked for, so there is nothing to do.'
+          : 'No second timer was started. Ask the user whether to stop it first, then call timer_stop and timer_start.';
+      }
+      lines.push(`A timer is already ${timer.status}${on}${since}. ${next}`);
+    } else if (reason) {
+      lines.push('Where the timer card is shown, the user can also pick the project in it.');
+    }
+    return formatTimerRefusal(lines.join('\n') || 'No timer was started.',
+      timer ? this.formatCompleteTimerData(timer) : undefined, userData.profile, userData.settings);
+  }
+
   private async handleTimerStop(args: any) {
     const client = this.getClient();
-    const { endDateTime } = args;
+    const { endDateTime, description } = args;
 
     try {
       // The API clears the task when the timer stops, so note which one was running: the result
       // reports it as the entry that was just saved. Either lookup failing only drops that report.
       const running = await client.timer.get().catch(() => undefined);
+      // The API takes no description with the stop: it is saved on the running entry first
+      if (typeof description === 'string' && description && running?.task?.id) {
+        await client.timer.update({ description });
+      }
       const [timer, userData] = await Promise.all([
         client.timer.stop(endDateTime ? { endDateTime } : undefined),
         this.getProfileAndSettings(),
@@ -567,7 +681,7 @@ export class TimesheetMCPServer {
     };
   }
 
-  private async handleTimerStatus() {
+  private async handleTimerStatus(toolName: string) {
     const client = this.getClient();
 
     try {
@@ -576,7 +690,7 @@ export class TimesheetMCPServer {
         this.getProfileAndSettings(),
       ]);
       const timerData = this.formatCompleteTimerData(timer);
-      return formatTimerResponse(timerData, userData.profile, userData.settings, 'timer_status');
+      return formatTimerResponse(timerData, userData.profile, userData.settings, toolName);
     } catch (error) {
       return this.handleApiError(error);
     }
@@ -977,8 +1091,21 @@ export class TimesheetMCPServer {
     const client = this.getClient();
 
     try {
-      const task = await this.readTaskBack(await client.tasks.create(args));
+      const project = await this.findProject(args, 'No time entry was added.');
+      if ('refusal' in project) {
+        // Not a failure for the card: the model asks the user which project
+        return { content: [{ type: 'text', text: project.refusal }], isError: true, _meta: { [NOTICE_META_KEY]: 'project' } };
+      }
+      // The API knows the project by its ID only
+      const entry = { ...args, project: undefined, projectId: project.id };
+      if (project.descriptionIsProject) {
+        entry.description = undefined;
+      }
+      const task = await this.readTaskBack(await client.tasks.create(entry));
       const result = formatTaskCardResponse(task, 'created');
+      if (project.descriptionIsProject) {
+        result.content[0].text += DESCRIPTION_WAS_PROJECT;
+      }
       return {
         ...result,
         content: [

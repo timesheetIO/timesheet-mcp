@@ -132,6 +132,7 @@
     "durationHours": "{{hours}} Std {{minutes}} Min",
     "durationMinutes": "{{minutes}} Min",
     "failed": "Etwas ist schiefgelaufen.",
+    "projectUnclear": "Das Projekt ist noch nicht eindeutig.",
     "retry": "Erneut versuchen",
     "linkBlocked": "Der Link konnte nicht geöffnet werden. Zum Öffnen im Browser kopieren.",
     "copyLink": "Link kopieren",

@@ -2,6 +2,9 @@ import { describe, expect, jest, test } from '@jest/globals';
 import {
   applyToolUiMeta,
   calendarDate,
+  formatTimerRefusal,
+  TIMER_META_KEY,
+  TOOL_META_KEY,
   exportFormat,
   formatExportResultResponse,
   formatPdfReportResponse,
@@ -27,7 +30,7 @@ import {
   WIDGET_NAMES,
 } from '../src/mcp-app-helpers.js';
 import { dispatchExtendedTool } from '../src/extended-tools.js';
-import { TOOL_DEFINITIONS } from '../src/tool-definitions.js';
+import { SERVER_INSTRUCTIONS, SHOW_TOOL_SOURCES, TOOL_DEFINITIONS } from '../src/tool-definitions.js';
 import { computeStatistics, EMPTY_BREAKDOWN, runningShare, validateStatisticsRange, withCalendarDates } from '../src/statistics.js';
 
 const PROFILE = { firstname: 'Ada' };
@@ -50,13 +53,13 @@ describe('tool descriptors link their widget', () => {
   test('links match the contract', () => {
     const expected: Record<string, string> = {
       timer_start: 'TimerWidget', timer_stop: 'TimerWidget', timer_pause: 'TimerWidget',
-      timer_resume: 'TimerWidget', timer_status: 'TimerWidget', timer_update: 'TimerWidget',
+      timer_resume: 'TimerWidget', timer_update: 'TimerWidget',
       timer_panel: 'TimerWidget', timer_sidebar: 'TimerWidget',
-      project_list: 'ProjectList', project_get: 'ProjectCard',
-      task_list: 'TaskList', task_get: 'TaskCard', task_create: 'TaskCard', task_update: 'TaskCard',
-      statistics_get: 'Statistics', export_template_list: 'ExportWidget',
+      show_timer: 'TimerWidget', show_projects: 'ProjectList', show_time_entries: 'TaskList',
+      show_statistics: 'Statistics', show_export_templates: 'ExportWidget',
+      task_create: 'TaskCard', task_update: 'TaskCard',
       export_generate: 'ResultCard', export_send: 'ResultCard', export_from_template: 'ResultCard',
-      absence_create: 'ResultCard', absence_get: 'ResultCard', absence_update: 'ResultCard',
+      absence_create: 'ResultCard', absence_update: 'ResultCard',
       absence_approve: 'ResultCard', absence_reject: 'ResultCard', absence_cancel: 'ResultCard',
     };
     // Every other write tool confirms with the ResultCard's record card
@@ -73,6 +76,41 @@ describe('tool descriptors link their widget', () => {
     const writes = TOOL_DEFINITIONS.filter((tool) => tool.name !== 'auth_configure' && tool.annotations?.readOnlyHint === false);
     expect(writes.length).toBeGreaterThan(60);
     expect(writes.filter((tool) => !TOOL_WIDGET_LINKS[tool.name]).map((tool) => tool.name)).toEqual([]);
+  });
+
+  // A host mounts a widget for every call of a linked tool. Models call the list, get and status
+  // tools to look something up before an action, and each of those calls left a card in the
+  // conversation: "start the first reply timer" showed four. So a read shows nothing, and the
+  // show_* tools are the only reads with a widget.
+  test('a tool that only reads has no widget, unless it is a show tool or an entrypoint', () => {
+    const linkedReads = TOOL_DEFINITIONS
+      .filter((tool) => tool.annotations?.readOnlyHint === true && TOOL_WIDGET_LINKS[tool.name])
+      .map((tool) => tool.name);
+    // The two exports change nothing in the account, but they make a file: their card is the download
+    const exports = ['export_generate', 'export_from_template'];
+    expect(linkedReads.sort()).toEqual([...Object.keys(SHOW_TOOL_SOURCES), ...exports, 'timer_panel', 'timer_sidebar'].sort());
+    for (const name of ['timer_status', 'project_list', 'project_get', 'task_list', 'task_get', 'statistics_get', 'export_template_list', 'absence_get']) {
+      const tool = TOOL_DEFINITIONS.find((t) => t.name === name) as any;
+      expect({ name, ui: tool._meta?.ui }).toEqual({ name, ui: undefined });
+    }
+  });
+
+  test('a show tool takes and returns what its data tool does, and each names the other', () => {
+    expect(Object.keys(SHOW_TOOL_SOURCES)).toEqual(['show_timer', 'show_projects', 'show_time_entries', 'show_statistics', 'show_export_templates']);
+    for (const [show, data] of Object.entries(SHOW_TOOL_SOURCES)) {
+      const showTool = TOOL_DEFINITIONS.find((t) => t.name === show) as any;
+      const dataTool = TOOL_DEFINITIONS.find((t) => t.name === data) as any;
+      expect(showTool.inputSchema).toEqual(dataTool.inputSchema);
+      expect(showTool.outputSchema).toEqual(dataTool.outputSchema);
+      expect(showTool.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false, title: showTool.title });
+      expect(showTool.title).not.toBe(dataTool.title);
+      expect(showTool._meta.ui.visibility).toEqual(['model', 'app']);
+      // The model picks between the two by their descriptions alone
+      expect(showTool.description).toContain(data);
+      expect(showTool.description).toMatch(/^Use this when the user wants/);
+      expect(dataTool.description).toContain(show);
+      expect(dataTool.description).toMatch(/shows nothing to the user/i);
+    }
   });
 
   test('descriptor _meta has the resource, visibility and short status lines', () => {
@@ -530,6 +568,40 @@ describe('timer results name their tool for the widget', () => {
     expect(result._meta['timesheet/tool']).toBe('timer_status');
     expect(result._meta['timesheet/profile']).toEqual(PROFILE);
     expect(result.structuredContent).toEqual({ status: 'stopped' });
+  });
+});
+
+describe('a timer_start that started nothing', () => {
+  const running = { status: 'running', duration: 60, task: { id: 't1', project: { id: 'p1', title: 'FirstReply' } } };
+
+  test('is an error for the model and carries the timer for the widget', () => {
+    const before = Date.now();
+    const result = formatTimerRefusal('A timer is already running on FirstReply (ID: p1).', running, PROFILE, SETTINGS) as any;
+    expect(result.isError).toBe(true);
+    expect(result.content).toEqual([{ type: 'text', text: 'A timer is already running on FirstReply (ID: p1).' }]);
+    // No structured content: nothing was started, so there is no timer result to check
+    expect(result.structuredContent).toBeUndefined();
+    expect(result._meta[TIMER_META_KEY]).toEqual(running);
+    expect(result._meta[TOOL_META_KEY]).toBe('timer_start');
+    expect(result._meta[OBSERVED_AT_META_KEY]).toBeGreaterThanOrEqual(before);
+    expect(result._meta[PROFILE_META_KEY]).toEqual(PROFILE);
+  });
+
+  test('without a timer to show, the widget gets none and is not dated', () => {
+    const result = formatTimerRefusal('No timer was started.', undefined) as any;
+    expect(result.isError).toBe(true);
+    expect(result._meta[TIMER_META_KEY]).toBeUndefined();
+    expect(result._meta[OBSERVED_AT_META_KEY]).toBeUndefined();
+  });
+});
+
+describe('server instructions', () => {
+  test('name the show tools and tell the model not to look up before an action', () => {
+    for (const show of Object.keys(SHOW_TOOL_SOURCES)) {
+      expect(SERVER_INSTRUCTIONS).toContain(show);
+    }
+    expect(SERVER_INSTRUCTIONS).toMatch(/need no timer_status or project_list call first/);
+    expect(SERVER_INSTRUCTIONS).not.toMatch(/—/);
   });
 });
 

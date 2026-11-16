@@ -1,5 +1,36 @@
 # Changelog
 
+## [Unreleased]
+
+Claude and ChatGPT show a card for every call of a tool that has one, and nothing in MCP Apps skips
+a single call. An assistant that looked something up on the way to an action left a card for each
+lookup: "start the first reply timer" showed four (a project search without a match, the timer
+status, the full project list, and the started timer). Now one request leaves one card.
+
+### Changed
+- The tools that only read show no card any more: `timer_status`, `project_list`, `project_get`,
+  `task_list`, `task_get`, `statistics_get`, `export_template_list` and `absence_get`. They return
+  the same text and data as before.
+- `timer_start` and `task_create` take the project by name in `project`, next to `projectId`.
+  The server finds the active project: case, spaces and punctuation don't have to match, so
+  "first reply" finds "FirstReply". A name that fits no project or several starts or creates
+  nothing, and the result lists the candidates with their IDs. `projectId` is no longer required.
+  A call without a project whose `description` is exactly a project's name is taken to mean that
+  project.
+- `timer_start` reports the timer that already runs (project and start time) in place of the
+  API's bare refusal, so no `timer_status` call is needed first. The timer card then shows the
+  running timer, or the project picker when the project was not clear.
+
+### Added
+- Five tools that show a card: `show_timer`, `show_projects`, `show_time_entries`,
+  `show_statistics` and `show_export_templates`. Each takes the input and returns the result of
+  its data tool (`timer_status`, `project_list`, `task_list`, `statistics_get`,
+  `export_template_list`).
+- `description` on `timer_start` and `timer_stop`: what the user works on is saved in the same
+  call, without a `timer_update`.
+- Server `instructions`, sent with `initialize` and `server/discover`: how the action, data and
+  show tools fit together, for hosts that pass them to the model.
+
 ## [3.1.0] - 2026-11-10
 
 3.0.0 never reached npm, so this is the first npm version with its changes (below). The hosted

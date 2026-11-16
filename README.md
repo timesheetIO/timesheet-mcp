@@ -102,7 +102,7 @@ The [guide](https://docs.timesheet.io/integrations/mcp-server#available-tools) l
 
 ## Interactive cards
 
-In clients that support MCP Apps, such as ChatGPT and Claude, the timer, new and changed time entries, statistics, exports, and absence requests appear as interactive cards. They follow the client's light or dark theme and language. Other clients show the same information as text.
+In clients that support MCP Apps, such as ChatGPT and Claude, the timer, projects, time entries, statistics, exports, and absence requests appear as interactive cards. A card appears when you ask to see something and after each change; a lookup on the way shows none. The cards follow the client's light or dark theme and language. Other clients show the same information as text.
 
 ## Development
 

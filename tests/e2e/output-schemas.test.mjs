@@ -42,6 +42,14 @@ const BREAKDOWN = {
   days: [{ id: '2026-09-24', ...TOTALS }],
 };
 const SETTINGS = { timezone: 'Europe/Vienna', language: 'en', theme: 'light', currency: 'EUR' };
+/** The projects a search by name finds: the API matches the text as one piece, in title or client. */
+const NAMED_PROJECTS = [
+  { id: 'p-first', title: 'FirstReply', employer: 'Timesheet' },
+  { id: 'p-web1', title: 'Website Redesign', employer: 'Northwind Traders' },
+  { id: 'p-web2', title: 'Website Relaunch', employer: 'Acme Inc.' },
+];
+/** Starting the timer on this project is refused, as the API does while a timer runs. */
+const BUSY_PROJECT_ID = 'p-busy';
 
 /**
  * One object that reads as an entity of any kind and as a page of them, so that every route can
@@ -141,12 +149,20 @@ before(async () => {
         // not JSON, such as a file upload: keep the raw text
       }
       apiRequests.push({ method: req.method, route, body });
+      answer(body);
     });
-    const send = (body) => {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
+    const send = (body, status = 200) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(body));
     };
-    if (req.method === 'DELETE' || route.endsWith('/send')) {
+    const answer = (body) => {
+    if (route === '/v1/projects/search' && typeof body?.search === 'string') {
+      const needle = body.search.toLowerCase();
+      const items = NAMED_PROJECTS.filter((p) => `${p.title}\n${p.employer}`.toLowerCase().includes(needle));
+      send({ items, params: { count: items.length, page: 1, limit: 50 } });
+    } else if (route === '/v1/timer/start' && body?.projectId === BUSY_PROJECT_ID) {
+      send({ error: 'BadRequestException', message: 'Timer already running.' }, 400);
+    } else if (req.method === 'DELETE' || route.endsWith('/send')) {
       res.writeHead(204);
       res.end();
     } else if (route === '/v1/export/fields') {
@@ -172,6 +188,7 @@ before(async () => {
     } else {
       send(ENTITY);
     }
+    };
   });
   await new Promise((resolve) => apiStub.listen(0, '127.0.0.1', resolve));
   apiUrl = `http://127.0.0.1:${apiStub.address().port}`;
@@ -228,6 +245,9 @@ function sampleValue(name, schema) {
 /** Tools that need more than their required properties: one of several optional ones. */
 const EXTRA_ARGUMENTS = {
   project_member_add: { email: 'ada@example.test' },
+  // The project by ID or by name: neither is required on its own
+  timer_start: { projectId: 'p1' },
+  task_create: { projectId: 'p1' },
 };
 
 /** Arguments with every required property filled in. */
@@ -332,6 +352,192 @@ test('timer_panel dates the timer and reports an entry the timer no longer runs'
     const sidebar = await client.callTool({ name: 'timer_sidebar', arguments: {} });
     assert.equal(sidebar._meta['timesheet/tool'], 'timer_sidebar');
     assert.equal(sidebar.structuredContent.status, 'running');
+  } finally {
+    await client.close();
+  }
+});
+
+// A host mounts a widget for every call of a tool that has one. "Start the first reply timer" took
+// four calls in claude.ai (project_list twice, timer_status, timer_start) and left four cards. The
+// tests below hold what makes it one call and one card.
+function connect(name) {
+  const client = new Client({ name, version: '1' });
+  return client
+    .connect(new StreamableHTTPClientTransport(new URL(baseUrl + '/'), { requestInit: { headers: { Authorization: `Bearer ${API_KEY}` } } }))
+    .then(() => client);
+}
+const textOf = (result) => result.content.filter((block) => block.type === 'text').map((block) => block.text).join('\n');
+/** What the API stub was asked on a route since `from`, as the request bodies. */
+const sentTo = (route, from) => apiRequests.slice(from).filter((request) => request.route === route).map((request) => request.body);
+
+test('timer_start finds the project by the name the user said, and saves the description', async () => {
+  const client = await connect('timer-start-by-name');
+  try {
+    const from = apiRequests.length;
+    const result = await client.callTool({ name: 'timer_start', arguments: { project: 'first reply', description: 'Inbox' } });
+    assert.equal(result.isError, undefined, textOf(result));
+    // The API matches the text as one piece, so "first reply" misses FirstReply and the name
+    // without the space finds it. Only active projects can take a timer.
+    const searches = sentTo('/v1/projects/search', from);
+    assert.deepEqual(searches.map((body) => body.search), ['first reply', 'firstreply']);
+    assert.ok(searches.every((body) => body.status === 'active'));
+    assert.deepEqual(sentTo('/v1/timer/start', from).map((body) => body.projectId), ['p-first']);
+    assert.deepEqual(sentTo('/v1/timer/update', from), [{ description: 'Inbox' }]);
+    assert.equal(result._meta['timesheet/tool'], 'timer_start');
+    assert.equal(result.structuredContent.status, 'running');
+  } finally {
+    await client.close();
+  }
+});
+
+// Seen with Claude: "start the first reply timer" arrived as { description: "First reply" } with no
+// project. A description that is exactly a project's name is that project, and is not saved.
+test('a call that names its project only as the description still finds it', async () => {
+  const client = await connect('project-as-description');
+  try {
+    let from = apiRequests.length;
+    const started = await client.callTool({ name: 'timer_start', arguments: { description: 'First reply' } });
+    assert.equal(started.isError, undefined, textOf(started));
+    assert.deepEqual(sentTo('/v1/timer/start', from).map((body) => body.projectId), ['p-first']);
+    assert.deepEqual(sentTo('/v1/timer/update', from), [], 'the name is not saved as a description');
+    assert.match(textOf(started), /The description named the project, so it was taken as the project/);
+
+    const times = { startDateTime: '2026-09-24T09:00:00+02:00', endDateTime: '2026-09-24T11:00:00+02:00' };
+    from = apiRequests.length;
+    const created = await client.callTool({ name: 'task_create', arguments: { description: 'firstreply', ...times } });
+    assert.equal(created.isError, undefined, textOf(created));
+    assert.deepEqual(sentTo('/v1/tasks', from), [{ projectId: 'p-first', ...times }]);
+    assert.match(textOf(created), /The description named the project, so it was taken as the project/);
+
+    // A description that only resembles a title, or fits a client, is no project
+    for (const description of ['Website', 'Redesign', 'Answering first replies', 'Timesheet']) {
+      from = apiRequests.length;
+      const refused = await client.callTool({ name: 'timer_start', arguments: { description } });
+      assert.equal(refused.isError, true, description);
+      assert.match(textOf(refused), /^No project was named\. No timer was started\./, description);
+      assert.deepEqual(sentTo('/v1/timer/start', from), [], description);
+    }
+  } finally {
+    await client.close();
+  }
+});
+
+test('timer_start with a name that fits several projects starts nothing and lists them', async () => {
+  const client = await connect('timer-start-unclear');
+  try {
+    const from = apiRequests.length;
+    const result = await client.callTool({ name: 'timer_start', arguments: { project: 'website' } });
+    assert.equal(result.isError, true);
+    const text = textOf(result);
+    assert.match(text, /^Several projects match "website":/);
+    assert.match(text, /- Website Redesign \(ID: p-web1\), client Northwind Traders/);
+    assert.match(text, /- Website Relaunch \(ID: p-web2\), client Acme Inc\./);
+    assert.match(text, /No timer was started\./);
+    assert.deepEqual(sentTo('/v1/timer/start', from), []);
+    // The widget shows the timer as it is in place of a failure (the stub's timer runs)
+    assert.equal(result._meta['timesheet/timer'].status, 'running');
+
+    const unnamed = await client.callTool({ name: 'timer_start', arguments: {} });
+    assert.equal(unnamed.isError, true);
+    assert.match(textOf(unnamed), /^No project was named\. No timer was started\./);
+  } finally {
+    await client.close();
+  }
+});
+
+test('timer_start says which timer already runs, so no timer_status call is needed first', async () => {
+  const client = await connect('timer-start-running');
+  try {
+    const result = await client.callTool({ name: 'timer_start', arguments: { projectId: BUSY_PROJECT_ID } });
+    assert.equal(result.isError, true);
+    const text = textOf(result);
+    assert.match(text, new RegExp(`^A timer is already running on ${PROJECT.title} \\(ID: ${PROJECT.id}\\), started ${TASK.startDateTime.replace('+', '\\+')}\\.`));
+    assert.match(text, /No second timer was started\. Ask the user whether to stop it first/);
+    assert.equal(result._meta['timesheet/tool'], 'timer_start');
+    assert.equal(result._meta['timesheet/timer'].task.project.id, PROJECT.id);
+    assert.ok(result._meta['timesheet/observedAt'] > 0);
+  } finally {
+    await client.close();
+  }
+});
+
+test('timer_stop saves the description on the running entry before it stops', async () => {
+  const client = await connect('timer-stop-description');
+  try {
+    const from = apiRequests.length;
+    const result = await client.callTool({ name: 'timer_stop', arguments: { description: 'Replied to tickets' } });
+    assert.equal(result.isError, undefined, textOf(result));
+    const routes = apiRequests.slice(from).map((request) => request.route).filter((route) => /timer\/(update|stop)$/.test(route));
+    assert.deepEqual(routes, ['/v1/timer/update', '/v1/timer/stop']);
+    assert.deepEqual(sentTo('/v1/timer/update', from), [{ description: 'Replied to tickets' }]);
+  } finally {
+    await client.close();
+  }
+});
+
+test('task_create finds the project by name; an unclear name adds nothing', async () => {
+  const client = await connect('task-create-by-name');
+  try {
+    const times = { startDateTime: '2026-09-24T09:00:00+02:00', endDateTime: '2026-09-24T11:00:00+02:00' };
+    let from = apiRequests.length;
+    const created = await client.callTool({ name: 'task_create', arguments: { project: 'FirstReply', ...times } });
+    assert.equal(created.isError, undefined, textOf(created));
+    assert.deepEqual(sentTo('/v1/tasks', from), [{ projectId: 'p-first', ...times }]);
+
+    from = apiRequests.length;
+    const unclear = await client.callTool({ name: 'task_create', arguments: { project: 'website', ...times } });
+    assert.equal(unclear.isError, true);
+    assert.match(textOf(unclear), /No time entry was added\. Ask the user which one they mean/);
+    // The card says the project is not clear yet, not that something broke
+    assert.equal(unclear._meta['timesheet/notice'], 'project');
+    assert.deepEqual(sentTo('/v1/tasks', from), []);
+
+    from = apiRequests.length;
+    const none = await client.callTool({ name: 'task_create', arguments: { project: 'Payroll', ...times } });
+    assert.match(textOf(none), /^No active project matches "Payroll"\. No time entry was added\./);
+    assert.deepEqual(sentTo('/v1/tasks', from), []);
+  } finally {
+    await client.close();
+  }
+});
+
+test('a show tool answers like its data tool, and only the show tool has a widget', async () => {
+  const client = await connect('show-tools');
+  try {
+    const tools = [];
+    let cursor;
+    do {
+      const page = await client.listTools(cursor ? { cursor } : undefined);
+      tools.push(...page.tools);
+      cursor = page.nextCursor;
+    } while (cursor);
+    const byName = Object.fromEntries(tools.map((tool) => [tool.name, tool]));
+
+    const pairs = {
+      show_timer: 'timer_status',
+      show_projects: 'project_list',
+      show_time_entries: 'task_list',
+      show_statistics: 'statistics_get',
+      show_export_templates: 'export_template_list',
+    };
+    for (const [show, data] of Object.entries(pairs)) {
+      assert.match(byName[show]._meta.ui.resourceUri, /^ui:\/\/timesheet\/\w+\.html$/, show);
+      assert.equal(byName[data]._meta?.ui, undefined, `${data} shows nothing`);
+      const args = sampleArguments(byName[show]);
+      const [shown, read] = await Promise.all([
+        client.callTool({ name: show, arguments: args }),
+        client.callTool({ name: data, arguments: args }),
+      ]);
+      assert.equal(shown.isError, undefined, show);
+      assert.deepEqual(shown.structuredContent, read.structuredContent, show);
+      assert.equal(textOf(shown), textOf(read), show);
+    }
+    // The timer card tells an idle timer from one just stopped by the tool that rendered it
+    const timer = await client.callTool({ name: 'show_timer', arguments: {} });
+    assert.equal(timer._meta['timesheet/tool'], 'show_timer');
+    // Every other read is silent as well: no tool that only gets or lists has a widget
+    const linkedReads = tools.filter((tool) => /_(get|list|status)$/.test(tool.name) && tool._meta?.ui?.resourceUri).map((tool) => tool.name);
+    assert.deepEqual(linkedReads, []);
   } finally {
     await client.close();
   }

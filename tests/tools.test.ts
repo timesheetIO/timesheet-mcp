@@ -157,3 +157,26 @@ describe('Export settings', () => {
     expect(notKept).toEqual([]);
   });
 });
+
+describe('Project by name', () => {
+  // The model passes the name the user said, and the server finds the project (project-resolver.ts):
+  // one call instead of a project_list lookup and the action.
+  test('timer_start and task_create take the project by name or by ID, and require neither', () => {
+    for (const name of ['timer_start', 'task_create']) {
+      const tool = TOOL_DEFINITIONS.find((t) => t.name === name);
+      const { properties, required } = tool?.inputSchema as { properties: Record<string, { type?: string; description?: string }>; required?: string[] };
+      expect({ name, project: properties.project?.type, projectId: properties.projectId?.type }).toEqual({ name, project: 'string', projectId: 'string' });
+      expect(required ?? []).not.toContain('projectId');
+      expect(required ?? []).not.toContain('project');
+      expect(tool?.description).toMatch(/needs no project_list/);
+    }
+  });
+
+  test('timer_start and timer_stop take the description, so one call starts or saves a described entry', () => {
+    for (const name of ['timer_start', 'timer_stop']) {
+      const tool = TOOL_DEFINITIONS.find((t) => t.name === name);
+      expect((tool?.inputSchema.properties as Record<string, { type?: string }>).description?.type).toBe('string');
+      expect(tool?.description).toMatch(/needs no (project_list or )?timer_status call first/);
+    }
+  });
+});
