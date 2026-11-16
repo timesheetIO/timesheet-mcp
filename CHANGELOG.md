@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [3.2.0] - 2026-11-16
 
 Claude and ChatGPT show a card for every call of a tool that has one, and nothing in MCP Apps skips
 a single call. An assistant that looked something up on the way to an action left a card for each
@@ -30,6 +30,10 @@ status, the full project list, and the started timer). Now one request leaves on
   call, without a `timer_update`.
 - Server `instructions`, sent with `initialize` and `server/discover`: how the action, data and
   show tools fit together, for hosts that pass them to the model.
+
+### Fixed
+- `startDate` and `endDate` sent as full timestamps (`2026-11-12T00:00:00+01:00`), as assistants
+  often write them, are passed on as the calendar dates written. The API takes the day only.
 
 ## [3.1.0] - 2026-11-10
 
