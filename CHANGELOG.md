@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+- `timer_stop` is marked destructive: it ends the running entry for good, as no tool restarts it,
+  and its `description` overwrites the timer's. Clients may ask for confirmation before stopping.
+
 ## [3.2.0] - 2026-11-16
 
 Claude and ChatGPT show a card for every call of a tool that has one, and nothing in MCP Apps skips

@@ -93,6 +93,10 @@ describe('Tool annotations', () => {
     expect(changing.length).toBeGreaterThan(30);
     expect(changing.filter((t) => t.annotations?.destructiveHint !== true).map((t) => t.name)).toEqual([]);
   });
+
+  test('timer_stop is marked destructive, as no tool restarts the entry it ends', () => {
+    expect(all.find((t) => t.name === 'timer_stop')?.annotations?.destructiveHint).toBe(true);
+  });
 });
 
 describe('Export title', () => {

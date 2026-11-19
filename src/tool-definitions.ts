@@ -173,9 +173,10 @@ const CORE_TOOLS = [
       },
     },
     outputSchema: TIMER_OUTPUT_SCHEMA,
+    // Destructive: it ends the running entry for good (no tool restarts it) and may overwrite its description.
     annotations: {
       readOnlyHint: false,
-      destructiveHint: false,
+      destructiveHint: true,
       openWorldHint: false,
     },
   },
