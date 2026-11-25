@@ -6,6 +6,15 @@
 - `timer_stop` is marked destructive: it ends the running entry for good, as no tool restarts it,
   and its `description` overwrites the timer's. Clients may ask for confirmation before stopping.
 
+### Removed
+- `absence_create` and `absence_update` no longer take an attachment (`documentationUrl`,
+  `fileName`, `fileUri`), and `absence_get` and `absence_list` no longer return one: a sick note
+  is health data, which ChatGPT's directory forbids an app to collect (review of plugin 1.6.1,
+  2026-11-25). An attachment passed anyway is not sent. Attachments stay in the apps.
+- `organization_list` and `organization_get` return the organization without its `subscription`
+  (billing contact, payment state): only `id`, `name`, `description`, `color`, `aiChatEnabled`,
+  `permission` and `former`.
+
 ## [3.2.0] - 2026-11-16
 
 Claude and ChatGPT show a card for every call of a tool that has one, and nothing in MCP Apps skips

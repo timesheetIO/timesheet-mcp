@@ -330,6 +330,66 @@ describe('ResultCard: absence', () => {
   });
 });
 
+describe('no health or billing data (ChatGPT directory review)', () => {
+  const ATTACHMENT = { documentationUrl: 'https://x/note.pdf', fileName: 'doctor.pdf', fileUri: 'gs://x/note.pdf' };
+
+  test('the absence tools take no attachment', () => {
+    for (const name of ['absence_create', 'absence_update']) {
+      const tool: any = TOOL_DEFINITIONS.find((t: any) => t.name === name);
+      for (const key of Object.keys(ATTACHMENT)) expect(tool.inputSchema.properties).not.toHaveProperty(key);
+    }
+  });
+
+  test('an attachment passed anyway is not sent, and none is returned', async () => {
+    const stored = { id: 'a1', absenceTypeId: 't', startDateTime: '2026-10-12T00:00:00+02:00', endDateTime: '2026-10-12T23:59:59+02:00', status: 'PENDING', ...ATTACHMENT };
+    const client: any = {
+      absences: {
+        create: jest.fn(async () => stored),
+        update: jest.fn(async () => stored),
+        get: jest.fn(async () => stored),
+        search: jest.fn(async () => ({ items: [stored], params: { count: 1 } })),
+      },
+      absenceTypes: { get: jest.fn(async () => ({ name: 'Sick leave' })) },
+    };
+    await dispatchExtendedTool(client, 'absence_create', {
+      organizationId: 'org', contractId: 'c1', absenceTypeId: 't',
+      startDateTime: stored.startDateTime, endDateTime: stored.endDateTime, ...ATTACHMENT,
+    });
+    await dispatchExtendedTool(client, 'absence_update', { organizationId: 'org', id: 'a1', reason: 'r', ...ATTACHMENT });
+    expect(client.absences.create.mock.calls[0][1]).toEqual({
+      contractId: 'c1', absenceTypeId: 't', startDateTime: stored.startDateTime, endDateTime: stored.endDateTime,
+    });
+    expect(client.absences.update.mock.calls[0][2]).toEqual({ reason: 'r' });
+
+    const got: any = await dispatchExtendedTool(client, 'absence_get', { organizationId: 'org', id: 'a1' });
+    const listed: any = await dispatchExtendedTool(client, 'absence_list', { organizationId: 'org' });
+    for (const result of [got, listed]) {
+      expect(result.content[0].text).not.toContain('doctor.pdf');
+      expect(JSON.stringify(result.structuredContent)).not.toContain('note.pdf');
+    }
+  });
+
+  test('organizations come without their subscription', async () => {
+    const org = {
+      id: 'o1', name: 'Acme', color: 255, permission: { admin: true },
+      subscription: { billingEmail: 'billing@acme.test', status: 'past_due' }, user: 'owner-uid',
+    };
+    const client: any = {
+      organizations: {
+        search: jest.fn(async () => ({ items: [org], params: { count: 1 } })),
+        get: jest.fn(async () => org),
+      },
+    };
+    const listed: any = await dispatchExtendedTool(client, 'organization_list', {});
+    const got: any = await dispatchExtendedTool(client, 'organization_get', { id: 'o1' });
+    expect(listed.structuredContent.items).toEqual([{ id: 'o1', name: 'Acme', color: 255, permission: { admin: true } }]);
+    expect(got.structuredContent).toEqual({ id: 'o1', name: 'Acme', color: 255, permission: { admin: true } });
+    for (const result of [listed, got]) {
+      expect(result.content[0].text).not.toMatch(/billing@acme|past_due/);
+    }
+  });
+});
+
 describe('ResultCard: record', () => {
   test('the card sits next to the legacy fields, without empty ones', () => {
     const result = formatRecordResultResponse('Tag t1 updated.', 'updated', {

@@ -119,6 +119,35 @@ async function absenceResult(
   return formatAbsenceResultResponse(text, action, toAbsenceCard(absence, type, organizationId), legacy);
 }
 
+/**
+ * An absence without its attachment (documentationUrl, fileName, fileUri). A sick note is health
+ * data, which ChatGPT's directory forbids an app to collect or process, so the tools neither send
+ * nor return it; the apps handle attachments.
+ */
+function withoutAttachment(absence: any): any {
+  const rest = { ...absence };
+  delete rest.documentationUrl;
+  delete rest.fileName;
+  delete rest.fileUri;
+  return rest;
+}
+
+/**
+ * The organization fields the tools return. The subscription (billing contact, payment state)
+ * stays out: no workflow here needs it, and ChatGPT's review counts it as excessive data.
+ */
+function organizationFields(org: any) {
+  return compact({
+    id: org?.id,
+    name: org?.name,
+    description: org?.description,
+    color: org?.color,
+    aiChatEnabled: org?.aiChatEnabled,
+    permission: org?.permission,
+    former: org?.former,
+  });
+}
+
 // openWorldHint stays false for tools confined to the user's own Timesheet account, as ChatGPT's
 // review asks; only tools that reach any email address, such as an invite, set it.
 const READ_ANNOT = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
@@ -293,7 +322,7 @@ add(
   async (client, args) => {
     const { organizationId, ...params } = args;
     const page = await client.absences.search(organizationId, compact(params));
-    return jsonOk({ items: page.items, totalCount: page.params?.count ?? page.items.length }, `Found ${page.items.length} absences.`);
+    return jsonOk({ items: page.items.map(withoutAttachment), totalCount: page.params?.count ?? page.items.length }, `Found ${page.items.length} absences.`);
   }
 );
 
@@ -304,7 +333,7 @@ add(
   ['organizationId', 'id'],
   READ_ANNOT,
   async (client, args) => {
-    const absence = await client.absences.get(args.organizationId, args.id);
+    const absence = withoutAttachment(await client.absences.get(args.organizationId, args.id));
     return absenceResult(client, args.organizationId, absence, 'viewed', JSON.stringify(absence, null, 2), absence as any);
   }
 );
@@ -319,15 +348,12 @@ add(
     startDateTime: describe('Start date/time (ISO 8601)'),
     endDateTime: describe('End date/time (ISO 8601)'),
     fullDay: BOOL,
-    reason: STR,
-    documentationUrl: STR,
-    fileName: STR,
-    fileUri: STR,
+    reason: describe('Short note for the approver, such as "Family trip". Never a diagnosis or other health details.'),
   },
   ['organizationId', 'contractId', 'absenceTypeId', 'startDateTime', 'endDateTime'],
   WRITE_ANNOT,
   async (client, args) => {
-    const { organizationId, ...data } = args;
+    const { organizationId, ...data } = withoutAttachment(args);
     const absence = await client.absences.create(organizationId, data);
     return absenceResult(client, organizationId, absence, 'requested',
       `Absence created (ID: ${absence.id}, status: ${absence.status ?? '-'})`, { id: absence.id, status: absence.status });
@@ -343,15 +369,12 @@ add(
     startDateTime: STR,
     endDateTime: STR,
     fullDay: BOOL,
-    reason: STR,
-    documentationUrl: STR,
-    fileName: STR,
-    fileUri: STR,
+    reason: describe('Short note for the approver, such as "Family trip". Never a diagnosis or other health details.'),
   },
   ['organizationId', 'id'],
   UPDATE_ANNOT,
   async (client, args) => {
-    const { organizationId, id, ...data } = args;
+    const { organizationId, id, ...data } = withoutAttachment(args);
     const absence = await client.absences.update(organizationId, id, compact(data));
     return absenceResult(client, organizationId, absence, 'updated',
       `Absence ${absence.id} updated.`, { id: absence.id, status: absence.status });
@@ -670,7 +693,7 @@ add(
   READ_ANNOT,
   async (client, args) => {
     const page = await client.organizations.search(compact(args));
-    return jsonOk({ items: page.items, totalCount: page.params?.count ?? page.items.length }, `Found ${page.items.length} organizations.`);
+    return jsonOk({ items: page.items.map(organizationFields), totalCount: page.params?.count ?? page.items.length }, `Found ${page.items.length} organizations.`);
   }
 );
 
@@ -680,7 +703,7 @@ add(
   { id: STR },
   ['id'],
   READ_ANNOT,
-  async (client, args) => jsonOk(await client.organizations.get(args.id))
+  async (client, args) => jsonOk(organizationFields(await client.organizations.get(args.id)))
 );
 
 add(
