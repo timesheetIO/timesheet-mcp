@@ -47,6 +47,7 @@ import { EVENTS_EXTENSION_ID, registerEventHandlers } from './events.js';
 import { SERVER_INSTRUCTIONS, TOOL_DEFINITIONS, TOOL_OUTPUT_SCHEMAS } from './tool-definitions.js';
 import { describeUnresolvedProject, projectKey, resolveProject, type ProjectSearch } from './project-resolver.js';
 import { computeStatistics, EMPTY_BREAKDOWN, runningShare, type StatisticsFilter, validateStatisticsRange, withCalendarDates } from './statistics.js';
+import { handleFeedbackSend } from './feedback.js';
 
 dotenv.config();
 
@@ -65,6 +66,9 @@ export interface TimesheetMCPServerOptions {
    */
   hosted?: boolean;
 }
+
+/** This server's version: what clients see at initialize, and what feedback_send reports. */
+const SERVER_VERSION = '3.2.0';
 
 /** Public page that describes the plans, named when the user's plan lacks a feature. */
 const PLANS_URL = 'https://timesheet.io/en/pricing';
@@ -142,7 +146,7 @@ export class TimesheetMCPServer {
     this.server = new Server(
       {
         name: 'timesheet-mcp',
-        version: '3.2.0',
+        version: SERVER_VERSION,
       },
       {
         capabilities: {
@@ -433,6 +437,10 @@ export class TimesheetMCPServer {
         return this.handleExportTemplateUpdate(args);
       case 'export_template_delete':
         return this.handleExportTemplateDelete(args);
+
+      // Feedback
+      case 'feedback_send':
+        return handleFeedbackSend(this.getClient(), args, { version: SERVER_VERSION, hosted: this.hosted });
 
       default:
         return dispatchExtendedTool(this.getClient(), name, args);

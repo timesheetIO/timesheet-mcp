@@ -163,6 +163,7 @@ export const TOOL_WIDGET_LINKS: Record<string, ToolWidgetLink> = {
   absence_cancel: { widget: 'ResultCard', invoking: 'Cancelling the absence', invoked: 'Absence cancelled' },
   // Every other write tool confirms with a ResultCard record card: Microsoft's agent store asks
   // for a card after each completed action.
+  feedback_send: { widget: 'ResultCard', invoking: 'Sending the feedback', invoked: 'Feedback sent' },
   task_add_note: { widget: 'ResultCard', invoking: 'Adding the note', invoked: 'Note added' },
   task_add_expense: { widget: 'ResultCard', invoking: 'Adding the expense', invoked: 'Expense added' },
   task_add_pause: { widget: 'ResultCard', invoking: 'Adding the break', invoked: 'Break added' },
@@ -907,13 +908,13 @@ export type RecordCardType =
   | 'project' | 'task' | 'note' | 'expense' | 'pause' | 'exportTemplate'
   | 'absence' | 'absenceType' | 'contract' | 'organization'
   | 'organizationMember' | 'teamMember' | 'projectMember'
-  | 'todo' | 'rate' | 'tag' | 'profile' | 'settings';
+  | 'todo' | 'rate' | 'tag' | 'profile' | 'settings' | 'feedback';
 
 /** What a write tool did: the card's title and, for status changes, its badge. */
 export type RecordCardAction =
   | 'created' | 'added' | 'updated' | 'deleted' | 'removed' | 'invited'
   | 'completed' | 'reopened' | 'activated' | 'suspended' | 'reactivated' | 'terminated'
-  | 'refunded' | 'unrefunded';
+  | 'refunded' | 'unrefunded' | 'sent';
 
 /** What the ResultCard shows to confirm a write (contract: kind "record"). Empty fields are left out. */
 export interface RecordCard {

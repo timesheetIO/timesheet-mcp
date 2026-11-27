@@ -265,6 +265,9 @@
         },
         "settings": {
           "updated": "Einstellungen aktualisiert"
+        },
+        "feedback": {
+          "sent": "Feedback gesendet"
         }
       },
       "fallback": {
@@ -281,7 +284,8 @@
         "reactivated": "Reaktiviert",
         "terminated": "Beendet",
         "refunded": "Erstattet",
-        "unrefunded": "Nicht erstattet"
+        "unrefunded": "Nicht erstattet",
+        "sent": "Gesendet"
       },
       "badge": {
         "deleted": "Gelöscht",

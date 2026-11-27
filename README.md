@@ -97,6 +97,7 @@ The server offers more than 100 tools. The assistant picks the right ones, so yo
 | Time off and contracts | Request, approve, and cancel absences, and manage absence types and contracts |
 | Teams and organizations | Manage members and invitations, and see who is tracking time right now |
 | Account | View and update your profile and settings |
+| Feedback | Tell the Timesheet team what failed, what is missing, or what works well; your assistant asks before it sends |
 
 The [guide](https://docs.timesheet.io/integrations/mcp-server#available-tools) lists every tool.
 

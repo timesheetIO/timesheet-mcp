@@ -14,6 +14,7 @@ import {
   AnnotationIcon,
   CalendarIcon,
   CashIcon,
+  ChatAltIcon,
   CheckCircleIcon,
   CheckIcon,
   ClockIcon,
@@ -98,7 +99,7 @@ interface AbsenceResult {
 type RecordAction =
   | 'created' | 'added' | 'updated' | 'deleted' | 'removed' | 'invited'
   | 'completed' | 'reopened' | 'activated' | 'suspended' | 'reactivated' | 'terminated'
-  | 'refunded' | 'unrefunded';
+  | 'refunded' | 'unrefunded' | 'sent';
 
 interface RecordResult {
   kind: 'record';
@@ -408,6 +409,7 @@ function recordIcon(type: string, action: RecordAction) {
     case 'tag': return <TagIcon />;
     case 'profile': return <UserCircleIcon />;
     case 'settings': return <CogIcon />;
+    case 'feedback': return <ChatAltIcon />;
     default: return <CheckIcon />;
   }
 }

@@ -5,6 +5,7 @@
 import type { Tool } from '@modelcontextprotocol/server';
 import { applyToolUiMeta, ENTRYPOINT_ICONS } from './mcp-app-helpers.js';
 import { EXTENDED_TOOL_DEFINITIONS } from './extended-tools.js';
+import { FEEDBACK_KINDS, FEEDBACK_MAX_MESSAGE } from './feedback.js';
 
 /**
  * What every timer tool returns (formatCompleteTimerData in index.ts): the timer, its running task
@@ -1977,6 +1978,51 @@ const CORE_TOOLS = [
       openWorldHint: false,
     },
   },
+
+  // Feedback
+  {
+    name: 'feedback_send',
+    title: 'Send Feedback',
+    description: 'Use this when the user wants to tell the Timesheet team something about this connector: a tool that failed or returned a wrong result, something it cannot do, a confusing answer, or praise. You may suggest it when a tool could not do what the user wanted; send it only after the user agrees. Write the message yourself in a few sentences: what the user wanted, what happened and what they expected. Leave out secrets, and personal details the problem does not need. The message is emailed to Timesheet support together with the account\'s email address, so that support can answer. An account can send 5 a day.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        kind: {
+          type: 'string',
+          enum: [...FEEDBACK_KINDS],
+          description: 'bug: a tool failed or returned something wrong. missing_feature: the connector cannot do what the user wanted. confusing: a tool or its result was hard to use or understand. praise: something worked well. other: anything else.',
+        },
+        message: {
+          type: 'string',
+          minLength: 1,
+          maxLength: FEEDBACK_MAX_MESSAGE,
+          description: 'The feedback in a few sentences: what the user wanted, what happened and what they expected instead',
+        },
+        tool: {
+          type: 'string',
+          description: 'The tool the feedback is about, such as task_create, when it is about one',
+        },
+        assistant: {
+          type: 'string',
+          description: 'The app or assistant the user works in, such as Claude, ChatGPT or Microsoft 365 Copilot, when you know it',
+        },
+      },
+      required: ['kind', 'message'],
+    },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        success: { type: 'boolean', description: 'Whether the feedback was sent' },
+      },
+      required: ['success'],
+    },
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    },
+  },
 ] as ToolEntry[];
 
 /**
@@ -2034,6 +2080,8 @@ export const SERVER_INSTRUCTIONS = [
   '- A card shows the details, so one or two sentences are enough as the answer, without every value on it.',
   '',
   'Take IDs only from tool results, and don\'t show them to the user unless they ask.',
+  '',
+  'When a tool fails, returns a wrong result or cannot do what the user wanted, you may offer to send feedback to the Timesheet team with feedback_send. Send it only after the user agrees.',
 ].join('\n');
 
 /** outputSchema per tool name, for projecting tools/call results through the protocol codec. */
