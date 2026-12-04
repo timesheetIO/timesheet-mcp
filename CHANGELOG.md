@@ -22,6 +22,10 @@
   (billing contact, payment state): only `id`, `name`, `description`, `color`, `aiChatEnabled`,
   `permission` and `former`.
 
+### Security
+- The hosted server no longer writes the start of a non-Bearer `Authorization` header (a Basic
+  credential or a raw key) to its logs, only the scheme name.
+
 ## [3.2.0] - 2026-11-16
 
 Claude and ChatGPT show a card for every call of a tool that has one, and nothing in MCP Apps skips

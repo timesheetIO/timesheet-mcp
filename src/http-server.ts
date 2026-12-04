@@ -205,7 +205,9 @@ app.post(MCP_ENDPOINT_PATH, async (req, res) => {
   if (bearerToken) {
     console.error('[MCP] Bearer token found in Authorization header');
   } else if (authHeader) {
-    console.error(`[MCP] Authorization header present but not Bearer: ${authHeader.substring(0, 20)}...`);
+    // Only the scheme: the rest of the header is a credential (Basic, a raw key) and must not reach the logs.
+    const scheme = /^([A-Za-z][A-Za-z0-9-]{0,19}) /.exec(authHeader)?.[1] ?? 'unknown';
+    console.error(`[MCP] Authorization header present but not Bearer (scheme: ${scheme})`);
   } else {
     console.error('[MCP] No Authorization header - will use environment API key if available');
   }
