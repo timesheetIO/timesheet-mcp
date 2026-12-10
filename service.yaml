@@ -35,3 +35,7 @@ spec:
             # /.well-known/openai-apps-challenge. It is public by design. Empty means 404.
             - name: OPENAI_APPS_CHALLENGE
               value: "BVqAkp2rQ-3rA6f0zOvWGnG3cLrS-xTzbj1w8JPAN3Q"
+            # Challenge from the Muse connector portal's "Verify MCP server" step, served at
+            # /.well-known/muse-challenge/<challenge>. It is public by design. Empty means 404.
+            - name: MUSE_CHALLENGE
+              value: "50184d313c8bcce8cec51cf8dd025d50c99a6214262c59e0597a0d36b2f9b9a0"

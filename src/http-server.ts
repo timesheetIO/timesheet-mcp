@@ -157,6 +157,20 @@ app.get('/.well-known/openai-apps-challenge', (req, res) => {
   res.type('text/plain').send(token);
 });
 
+/**
+ * Server verification for Meta's Muse connector platform: the challenge from the Muse portal's
+ * "Verify MCP server" step, in plain text at the path that ends in it. Not found until
+ * MUSE_CHALLENGE is set, and for any other challenge.
+ */
+app.get('/.well-known/muse-challenge/:challenge', (req, res) => {
+  const challenge = process.env.MUSE_CHALLENGE?.trim();
+  if (!challenge || req.params.challenge !== challenge) {
+    res.status(404).end();
+    return;
+  }
+  res.type('text/plain').send(`muse-challenge=${challenge}`);
+});
+
 // ============================================================================
 // MCP Endpoint with OAuth 2.1 Token Support
 // ============================================================================

@@ -8,6 +8,8 @@
   suggest it when a tool could not do what the user wanted and sends it only after the user agrees.
   Support gets it by email with the account's address to reply to, plus the tool, the assistant and
   the server version. An account can send 5 a day. The result shows a "Feedback sent" card.
+- `/.well-known/muse-challenge/<challenge>` serves the `MUSE_CHALLENGE` value for the server
+  verification of Meta's Muse connector platform (hosted server only).
 
 ### Changed
 - `timer_stop` is marked destructive: it ends the running entry for good, as no tool restarts it,
