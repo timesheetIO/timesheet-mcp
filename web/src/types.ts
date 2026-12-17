@@ -42,6 +42,8 @@ export interface Task extends SDKTask {
   projectTitle?: string;
   hours?: number;
   minutes?: number;
+  // The published SDK doesn't type it yet (1.5.0): the automatic part of durationBreak, in seconds
+  durationBreakAutomatic?: number;
 }
 
 // Statistics types (MCP-specific)

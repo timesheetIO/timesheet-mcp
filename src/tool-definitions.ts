@@ -853,7 +853,7 @@ const CORE_TOOLS = [
   {
     name: 'task_list',
     title: 'List Tasks',
-    description: 'Returns time entries to you, with their IDs. It shows nothing to the user: use it to find the entry to change or delete, or to work with the entries yourself. show_time_entries is the tool that shows the user their time entries. Returns one page at a time: set limit to the number of entries wanted and page through the rest instead of loading all of them. Supports extensive filtering by organization, team, project, user, tags, and more.',
+    description: 'Returns time entries to you, with their IDs. It shows nothing to the user: use it to find the entry to change or delete, or to work with the entries yourself. show_time_entries is the tool that shows the user their time entries. Returns one page at a time: set limit to the number of entries wanted and page through the rest instead of loading all of them. Supports extensive filtering by organization, team, project, user, tags, and more. An automatic break on an entry is time the organization\'s break rules deducted because too little break was logged that day.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -983,7 +983,9 @@ const CORE_TOOLS = [
               id: { type: 'string', description: 'Task ID' },
               description: { type: 'string', description: 'Task description' },
               projectTitle: { type: 'string', description: 'Project name' },
-              duration: { type: 'number', description: 'Duration in seconds' },
+              duration: { type: 'number', description: 'Duration in seconds, including breaks' },
+              durationBreak: { type: 'number', description: 'Breaks in seconds, logged and automatic' },
+              durationBreakAutomatic: { type: 'number', description: 'The automatic part of durationBreak in seconds' },
               hours: { type: 'number', description: 'Hours component' },
               minutes: { type: 'number', description: 'Minutes component' },
             },
@@ -1157,7 +1159,7 @@ const CORE_TOOLS = [
   {
     name: 'task_get',
     title: 'Get Task',
-    description: 'Returns one time entry\'s details to you. It shows nothing to the user. Use it when you need an entry\'s current values, such as before an update.',
+    description: 'Returns one time entry\'s details to you. It shows nothing to the user. Use it when you need an entry\'s current values, such as before an update. An automatic break on an entry is time the organization\'s break rules deducted because too little break was logged that day.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1193,7 +1195,15 @@ const CORE_TOOLS = [
         },
         duration: {
           type: 'number',
-          description: 'Duration in seconds',
+          description: 'Duration in seconds, including breaks',
+        },
+        durationBreak: {
+          type: 'number',
+          description: 'Breaks in seconds, logged and automatic',
+        },
+        durationBreakAutomatic: {
+          type: 'number',
+          description: 'The automatic part of durationBreak in seconds',
         },
         billable: {
           type: 'boolean',

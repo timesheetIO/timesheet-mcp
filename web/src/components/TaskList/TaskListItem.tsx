@@ -47,6 +47,13 @@ export default function TaskListItem({ task, theme }: TaskListItemProps) {
   const endTime = timeOf(task.endDateTime);
   const duration = formatDuration(task.duration);
   const breakDuration = task.durationBreak && task.durationBreak > 0 ? formatDuration(task.durationBreak) : null;
+  // The break rules deducted this part, no logged break explains it
+  const automatic = task.durationBreakAutomatic || 0;
+  const automaticBreak = automatic <= 0
+    ? null
+    : automatic >= (task.durationBreak || 0)
+      ? t('taskList.automatic')
+      : t('taskList.partlyAutomatic', { duration: formatDuration(automatic) });
   const projectColor = intToHexColor(task?.project?.color)
 
   return (
@@ -99,6 +106,9 @@ export default function TaskListItem({ task, theme }: TaskListItemProps) {
             <div className="text-body-small text-accent-text whitespace-nowrap mt-1">
               {breakDuration}
             </div>
+          )}
+          {breakDuration && automaticBreak && (
+            <div className="text-caption text-secondary">{automaticBreak}</div>
           )}
         </div>
       </div>

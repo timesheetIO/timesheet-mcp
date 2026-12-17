@@ -216,6 +216,17 @@ describe('TaskCard', () => {
     expect(formatTaskCardResponse(task, 'updated').structuredContent).toMatchObject({ action: 'updated' });
     expect(formatTaskCardResponse(task).structuredContent).toEqual(task);
   });
+
+  test.each([
+    [{ durationBreak: 0, durationBreakAutomatic: 0 }, '(3h 30m)'],
+    [{ durationBreak: 2700 }, '(3h 30m incl. 0h 45m break)'],
+    [{ durationBreak: 3600, durationBreakAutomatic: 3600 }, '(3h 30m incl. 1h 0m automatic break)'],
+    [{ durationBreak: 3600, durationBreakAutomatic: 1800 }, '(3h 30m incl. 1h 0m break, 0h 30m of it automatic)'],
+  ])('the text names the breaks and their automatic part: %j', (breaks, expected) => {
+    expect(formatTaskCardResponse({ ...task, ...breaks }).content[0].text).toContain(`Header review ${expected} - `);
+    const list = formatTaskListResponse([{ ...task, ...breaks, hours: 3, minutes: 30 }], {}, PROFILE, SETTINGS) as any;
+    expect(list.content[0].text).toContain(`Header review ${expected} - `);
+  });
 });
 
 describe('ResultCard: export', () => {

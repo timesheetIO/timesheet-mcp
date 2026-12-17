@@ -40,6 +40,8 @@ function TaskCardApp() {
   const project = task.project as (Task['project'] & { color?: number; employer?: string }) | undefined;
   const dot = projectColor(project?.color);
   const running = !task.endDateTime;
+  const breaks = task.durationBreak || 0;
+  const automatic = task.durationBreakAutomatic || 0;
   const start = task.startDateTime ? formatTime(task.startDateTime, locale, timeZone) : null;
   const end = task.endDateTime ? formatTime(task.endDateTime, locale, timeZone) : null;
 
@@ -78,8 +80,13 @@ function TaskCardApp() {
             {running ? t('timerWidget.runningSince', { time: start }) : `${start} - ${end}`}
           </span>
         )}
-        {(task.durationBreak || 0) > 0 && (
-          <span>{t('taskCard.breaks', { duration: formatDuration(task.durationBreak || 0, locale) })}</span>
+        {breaks > 0 && (
+          <span>
+            {t(automatic <= 0 ? 'taskCard.breaks' : automatic >= breaks ? 'taskCard.breaksAutomatic' : 'taskCard.breaksPartlyAutomatic', {
+              duration: formatDuration(breaks, locale),
+              automatic: formatDuration(automatic, locale),
+            })}
+          </span>
         )}
         {task.billable === true && <Badge tone="success">{t('taskList.billable')}</Badge>}
         {task.billable === false && <Badge tone="neutral">{t('taskList.nonBillable')}</Badge>}

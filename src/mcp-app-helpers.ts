@@ -336,6 +336,29 @@ function taskWhen(task: any): string {
   return `${start.slice(0, 10)} ${start.slice(11, 16)}${end ? `-${end}` : ', running'}`;
 }
 
+/** "1h 30m" from seconds. */
+function hoursMinutes(seconds: number): string {
+  return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`;
+}
+
+/**
+ * " incl. 1h 0m break", or nothing without breaks: the duration in front of it includes them.
+ * The automatic part came off by the organization's break rules, so no logged break explains it.
+ */
+function inclBreaks(task: any): string {
+  const breaks = task?.durationBreak || 0;
+  const automatic = task?.durationBreakAutomatic || 0;
+  if (breaks <= 0) {
+    return '';
+  }
+  if (automatic <= 0) {
+    return ` incl. ${hoursMinutes(breaks)} break`;
+  }
+  return automatic >= breaks
+    ? ` incl. ${hoursMinutes(breaks)} automatic break`
+    : ` incl. ${hoursMinutes(breaks)} break, ${hoursMinutes(automatic)} of it automatic`;
+}
+
 /**
  * Format timer response with component
  */
@@ -511,7 +534,7 @@ export function formatTaskListResponse(tasks: any[], queryParams?: any, profile?
       const hours = t.hours || 0;
       const minutes = t.minutes || 0;
       const when = taskWhen(t);
-      let line = `- ${when ? `${when} ` : ''}${t.description || 'No description'} (${hours}h ${minutes}m)`;
+      let line = `- ${when ? `${when} ` : ''}${t.description || 'No description'} (${hours}h ${minutes}m${inclBreaks(t)})`;
       const projectTitle = t.project?.title ?? t.projectTitle;
       if (projectTitle) {
         line += ` - ${projectTitle}`;
@@ -559,7 +582,7 @@ export function formatTaskCardResponse(task: any, action?: TaskCardAction) {
   const hours = Math.floor(duration / 3600);
   const minutes = Math.floor((duration % 3600) / 60);
   const when = taskWhen(task);
-  const summary = `${when ? `${when} ` : ''}${task.description || 'No description'} (${hours}h ${minutes}m)${task.project?.title ? ` - ${task.project.title}` : ''}`;
+  const summary = `${when ? `${when} ` : ''}${task.description || 'No description'} (${hours}h ${minutes}m${inclBreaks(task)})${task.project?.title ? ` - ${task.project.title}` : ''}`;
 
   let text = `Task${withId(task.id)}: ${summary}`;
   if (action === 'created') {

@@ -10,6 +10,11 @@
   the server version. An account can send 5 a day. The result shows a "Feedback sent" card.
 - `/.well-known/muse-challenge/<challenge>` serves the `MUSE_CHALLENGE` value for the server
   verification of Meta's Muse connector platform (hosted server only).
+- Time entries show their breaks: the text of `task_list`, `show_time_entries`, `task_get`,
+  `task_create` and `task_update` names them ("10h 0m incl. 1h 0m automatic break"), so the
+  assistant sees them too. Automatic breaks, which the organization's break rules deduct when too
+  little break was logged, are marked on the entry card and in the list. New field
+  `durationBreakAutomatic`.
 
 ### Changed
 - `timer_stop` is marked destructive: it ends the running entry for good, as no tool restarts it,

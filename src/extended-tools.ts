@@ -1629,7 +1629,7 @@ add(
 // ============================================================================
 add(
   'pause_list',
-  'List pauses/breaks.',
+  'List pauses/breaks. Automatic breaks are not in the list: they are deducted by the organization\'s break rules and have no start or end. Logging the break that was really taken shortens or replaces the automatic one.',
   { taskId: STR, search: STR, limit: NUM, page: NUM },
   [],
   READ_ANNOT,

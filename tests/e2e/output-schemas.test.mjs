@@ -22,7 +22,8 @@ const TASK = {
   startDateTime: '2026-09-24T09:00:00+02:00',
   endDateTime: '2026-09-24T10:30:00+02:00',
   duration: 5400,
-  durationBreak: 0,
+  durationBreak: 3600,
+  durationBreakAutomatic: 1800,
   billable: true,
   paid: false,
   billed: false,
@@ -320,6 +321,7 @@ test('the text of widget tools names the IDs a follow-up call needs', async () =
     expect('task_list', taskList, TASK.id);
     expect('task_list', taskList, '2026-09-24 09:00-10:30');
     expect('task_list', taskList, PROJECT.title);
+    expect('task_list', taskList, '1h 0m break, 0h 30m of it automatic');
     expect('task_get', await text('task_get', { id: TASK.id }), TASK.id);
     const timer = await text('timer_status');
     expect('timer_status', timer, `Project: ${PROJECT.title} (ID: ${PROJECT.id})`);

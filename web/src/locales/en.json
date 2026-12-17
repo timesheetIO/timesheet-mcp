@@ -87,6 +87,8 @@
       "from": "From {{date}}",
       "until": "Until {{date}}"
     },
+    "automatic": "automatic",
+    "partlyAutomatic": "{{duration}} automatic",
     "viewAll": "View all {{value}} entries in Timesheet",
     "viewInTimesheet": "View in Timesheet"
   },
@@ -97,7 +99,9 @@
     "added": "Entry added",
     "updated": "Entry updated",
     "entry": "Time entry",
-    "breaks": "{{duration}} break"
+    "breaks": "{{duration}} break",
+    "breaksAutomatic": "{{duration}} automatic break",
+    "breaksPartlyAutomatic": "{{duration}} break ({{automatic}} automatic)"
   },
   "statistics": {
     "title": "Statistics",
