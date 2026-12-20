@@ -1,5 +1,7 @@
 # Timesheet MCP Server
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-timesheetio-timesheet-mcp-7f475544/badge.svg)](https://www.tensorblock.co/mcp/servers/github-timesheetio-timesheet-mcp-7f475544)
+
 [![npm version](https://img.shields.io/npm/v/@timesheet/mcp.svg)](https://www.npmjs.com/package/@timesheet/mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Node.js Version](https://img.shields.io/node/v/@timesheet/mcp.svg)](https://nodejs.org)
