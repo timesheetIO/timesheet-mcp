@@ -103,3 +103,14 @@ export function describeUnresolvedProject(name: string, candidates: ProjectCandi
   return `Several projects match "${name}":\n${listed.join('\n')}${unlisted}\n${nothing} `
     + 'Ask the user which one they mean, then call again with its projectId.';
 }
+
+/**
+ * What the model reads when the account has no active project at all, as a new account does: no
+ * name can match, so the way on is to create the project. `name` is the project the call named,
+ * or empty when it named none.
+ */
+export function describeNoProjects(name: string, nothing: string): string {
+  const ask = name ? `Ask the user whether to create "${name}"` : 'Ask the user what to call their first project';
+  return `The account has no active projects${name ? `, so "${name}" matches none` : ''}. ${nothing} `
+    + `${ask}: project_create creates it, then call again with its projectId.`;
+}

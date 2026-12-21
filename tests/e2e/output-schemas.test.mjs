@@ -13,6 +13,8 @@ import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/cli
 
 const pkg = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const API_KEY = 'ts_abc12345.xyz67890';
+/** A new account: the stub finds no project for it, and its timer does not run. */
+const NO_PROJECTS_API_KEY = 'ts_new12345.xyz67890';
 
 const PROJECT = { id: 'p1', title: 'Website', description: 'Client work', color: -8420, archived: false, billable: true };
 const TAG = { id: 'g1', name: 'Design', color: -16776961 };
@@ -157,7 +159,12 @@ before(async () => {
       res.end(JSON.stringify(body));
     };
     const answer = (body) => {
-    if (route === '/v1/projects/search' && typeof body?.search === 'string') {
+    const noProjects = (req.headers.authorization ?? '').includes(NO_PROJECTS_API_KEY);
+    if (route === '/v1/projects/search' && noProjects) {
+      send({ items: [], params: { count: 0, page: 1, limit: 50 } });
+    } else if (route === '/v1/timer' && noProjects) {
+      send({ status: 'stopped' });
+    } else if (route === '/v1/projects/search' && typeof body?.search === 'string') {
       const needle = body.search.toLowerCase();
       const items = NAMED_PROJECTS.filter((p) => `${p.title}\n${p.employer}`.toLowerCase().includes(needle));
       send({ items, params: { count: items.length, page: 1, limit: 50 } });
@@ -362,10 +369,10 @@ test('timer_panel dates the timer and reports an entry the timer no longer runs'
 // A host mounts a widget for every call of a tool that has one. "Start the first reply timer" took
 // four calls in claude.ai (project_list twice, timer_status, timer_start) and left four cards. The
 // tests below hold what makes it one call and one card.
-function connect(name) {
+function connect(name, apiKey = API_KEY) {
   const client = new Client({ name, version: '1' });
   return client
-    .connect(new StreamableHTTPClientTransport(new URL(baseUrl + '/'), { requestInit: { headers: { Authorization: `Bearer ${API_KEY}` } } }))
+    .connect(new StreamableHTTPClientTransport(new URL(baseUrl + '/'), { requestInit: { headers: { Authorization: `Bearer ${apiKey}` } } }))
     .then(() => client);
 }
 const textOf = (result) => result.content.filter((block) => block.type === 'text').map((block) => block.text).join('\n');
@@ -415,7 +422,9 @@ test('a call that names its project only as the description still finds it', asy
     for (const description of ['Website', 'Redesign', 'Answering first replies', 'Timesheet']) {
       from = apiRequests.length;
       const refused = await client.callTool({ name: 'timer_start', arguments: { description } });
-      assert.equal(refused.isError, true, description);
+      // No error: nothing broke, the model asks the user. The notice marks that nothing started.
+      assert.equal(refused.isError, undefined, description);
+      assert.equal(refused._meta['timesheet/notice'], 'project', description);
       assert.match(textOf(refused), /^No project was named\. No timer was started\./, description);
       assert.deepEqual(sentTo('/v1/timer/start', from), [], description);
     }
@@ -429,18 +438,20 @@ test('timer_start with a name that fits several projects starts nothing and list
   try {
     const from = apiRequests.length;
     const result = await client.callTool({ name: 'timer_start', arguments: { project: 'website' } });
-    assert.equal(result.isError, true);
+    assert.equal(result.isError, undefined);
+    assert.equal(result._meta['timesheet/notice'], 'project');
     const text = textOf(result);
     assert.match(text, /^Several projects match "website":/);
     assert.match(text, /- Website Redesign \(ID: p-web1\), client Northwind Traders/);
     assert.match(text, /- Website Relaunch \(ID: p-web2\), client Acme Inc\./);
     assert.match(text, /No timer was started\./);
     assert.deepEqual(sentTo('/v1/timer/start', from), []);
-    // The widget shows the timer as it is in place of a failure (the stub's timer runs)
-    assert.equal(result._meta['timesheet/timer'].status, 'running');
+    // The result is the timer as it is, which the widget shows (the stub's timer runs)
+    assert.equal(result.structuredContent.status, 'running');
 
     const unnamed = await client.callTool({ name: 'timer_start', arguments: {} });
-    assert.equal(unnamed.isError, true);
+    assert.equal(unnamed.isError, undefined);
+    assert.equal(unnamed._meta['timesheet/notice'], 'project');
     assert.match(textOf(unnamed), /^No project was named\. No timer was started\./);
   } finally {
     await client.close();
@@ -451,13 +462,47 @@ test('timer_start says which timer already runs, so no timer_status call is need
   const client = await connect('timer-start-running');
   try {
     const result = await client.callTool({ name: 'timer_start', arguments: { projectId: BUSY_PROJECT_ID } });
-    assert.equal(result.isError, true);
+    assert.equal(result.isError, undefined);
+    assert.equal(result._meta['timesheet/notice'], 'running');
     const text = textOf(result);
     assert.match(text, new RegExp(`^A timer is already running on ${PROJECT.title} \\(ID: ${PROJECT.id}\\), started ${TASK.startDateTime.replace('+', '\\+')}\\.`));
     assert.match(text, /No second timer was started\. Ask the user whether to stop it first/);
     assert.equal(result._meta['timesheet/tool'], 'timer_start');
-    assert.equal(result._meta['timesheet/timer'].task.project.id, PROJECT.id);
+    assert.equal(result.structuredContent.task.project.id, PROJECT.id);
     assert.ok(result._meta['timesheet/observedAt'] > 0);
+  } finally {
+    await client.close();
+  }
+});
+
+// Seen 2026-12-16: a new account asked ChatGPT for a timer three times and never got one. It had
+// no project yet, and "no project matches" sent the model to project_list, not to project_create.
+test('an account without projects is told so, and to create the project', async () => {
+  const client = await connect('no-projects', NO_PROJECTS_API_KEY);
+  try {
+    const from = apiRequests.length;
+    const named = await client.callTool({ name: 'timer_start', arguments: { project: 'Acme' } });
+    assert.equal(named.isError, undefined, textOf(named));
+    assert.equal(
+      textOf(named),
+      'The account has no active projects, so "Acme" matches none. No timer was started. '
+        + 'Ask the user whether to create "Acme": project_create creates it, then call again with its projectId.',
+      'and no word of a picker in the card: it would be empty'
+    );
+    assert.equal(named._meta['timesheet/notice'], 'project');
+    assert.equal(named.structuredContent.status, 'stopped');
+
+    for (const args of [{}, { description: 'Answering tickets' }]) {
+      const unnamed = await client.callTool({ name: 'timer_start', arguments: args });
+      assert.match(textOf(unnamed), /^The account has no active projects\. No timer was started\. Ask the user what to call their first project: project_create/);
+    }
+    assert.deepEqual(sentTo('/v1/timer/start', from), []);
+
+    const times = { startDateTime: '2026-09-24T09:00:00+02:00', endDateTime: '2026-09-24T11:00:00+02:00' };
+    const entry = await client.callTool({ name: 'task_create', arguments: { project: 'Acme', ...times } });
+    assert.equal(entry.isError, true);
+    assert.match(textOf(entry), /^The account has no active projects, so "Acme" matches none\. No time entry was added\./);
+    assert.deepEqual(sentTo('/v1/tasks', from), []);
   } finally {
     await client.close();
   }

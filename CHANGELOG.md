@@ -19,6 +19,13 @@
 ### Changed
 - `timer_stop` is marked destructive: it ends the running entry for good, as no tool restarts it,
   and its `description` overwrites the timer's. Clients may ask for confirmation before stopping.
+- A `timer_start` that starts nothing is no longer an error result. When the project is not clear
+  or a timer already runs, the result says why, returns the timer as it is and carries
+  `_meta["timesheet/notice"]` (`project` or `running`): hosts counted these answers as failed
+  calls. It is an error only when the timer cannot be read.
+- On an account without active projects, `timer_start` and `task_create` say so and tell the
+  assistant to offer creating the project with `project_create`. Before, the text pointed to
+  `project_list`, which came back empty, and a new account never got its timer.
 
 ### Removed
 - `absence_create` and `absence_update` no longer take an attachment (`documentationUrl`,

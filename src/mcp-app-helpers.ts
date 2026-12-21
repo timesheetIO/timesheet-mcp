@@ -378,14 +378,9 @@ export const STOPPED_TASK_META_KEY = 'timesheet/stoppedTask';
 export const OBSERVED_AT_META_KEY = 'timesheet/observedAt';
 
 /**
- * UI-only, on an error result: the timer as it is, when timer_start started nothing. The widget
- * shows it in place of a failure: the timer that already runs, or the project picker.
- */
-export const TIMER_META_KEY = 'timesheet/timer';
-
-/**
- * UI-only, on an error result: why nothing happened, when the reason is not a failure. `project`:
- * the project named in the call is not settled yet, and the model asks the user.
+ * UI-only: why the tool did nothing, when the reason is not a failure. `project`: the project named
+ * in the call is not settled yet, and the model asks the user. `running`: timer_start found a timer
+ * that already runs. task_create sets it on an error result, timer_start on a result that is no error.
  */
 export const NOTICE_META_KEY = 'timesheet/notice';
 
@@ -443,14 +438,19 @@ export function formatTimerResponse(timerData: any, profile?: any, settings?: an
 }
 
 /**
- * timer_start started nothing: the text says why to the model, and the widget gets the timer as it
- * is. An error result, so no host reports a started timer.
+ * timer_start started nothing: the text says why to the model, and the structured content is the
+ * timer as it is, so the widget shows the timer that already runs, or the project picker. Not an
+ * error: nothing broke, and the model asks the user and calls again. The notice tells the widgets
+ * that the timer in the result is not one that was just started.
+ *
+ * Without a timer (it could not be read) the result is an error: one that is no error has to
+ * carry structured content for the tool's output schema.
  */
-export function formatTimerRefusal(text: string, timerData: any, profile?: any, settings?: any) {
-  const result = withUiData({ content: [{ type: 'text', text }], isError: true }, profile, settings);
-  const meta: Record<string, unknown> = { ...(result as any)._meta, [TOOL_META_KEY]: 'timer_start' };
+export function formatTimerRefusal(text: string, timerData: any, notice: 'project' | 'running', profile?: any, settings?: any) {
+  const content = [{ type: 'text', text }];
+  const result = withUiData(timerData ? { content, structuredContent: timerData } : { content, isError: true }, profile, settings);
+  const meta: Record<string, unknown> = { ...(result as any)._meta, [TOOL_META_KEY]: 'timer_start', [NOTICE_META_KEY]: notice };
   if (timerData) {
-    meta[TIMER_META_KEY] = timerData;
     meta[OBSERVED_AT_META_KEY] = Date.now();
   }
   return { ...result, _meta: meta };

@@ -45,7 +45,7 @@ import {
 import { dispatchExtendedTool } from './extended-tools.js';
 import { EVENTS_EXTENSION_ID, registerEventHandlers } from './events.js';
 import { SERVER_INSTRUCTIONS, TOOL_DEFINITIONS, TOOL_OUTPUT_SCHEMAS } from './tool-definitions.js';
-import { describeUnresolvedProject, projectKey, resolveProject, type ProjectSearch } from './project-resolver.js';
+import { describeNoProjects, describeUnresolvedProject, projectKey, resolveProject, type ProjectSearch } from './project-resolver.js';
 import { computeStatistics, EMPTY_BREAKDOWN, runningShare, type StatisticsFilter, validateStatisticsRange, withCalendarDates } from './statistics.js';
 import { handleFeedbackSend } from './feedback.js';
 
@@ -455,7 +455,7 @@ export class TimesheetMCPServer {
     try {
       const project = await this.findProject(args, 'No timer was started.');
       if ('refusal' in project) {
-        return await this.timerNotStarted(project.refusal);
+        return await this.timerNotStarted(project.refusal, undefined, undefined, !project.noProjects);
       }
       const description = project.descriptionIsProject ? undefined : args.description;
 
@@ -503,7 +503,10 @@ export class TimesheetMCPServer {
    * models put the name of "the Acme timer" into `description` at times. The description is then
    * the project and not saved (`descriptionIsProject`).
    */
-  private async findProject(args: any, nothing: string): Promise<{ id: string; descriptionIsProject?: boolean } | { refusal: string }> {
+  private async findProject(
+    args: any,
+    nothing: string
+  ): Promise<{ id: string; descriptionIsProject?: boolean } | { refusal: string; noProjects?: boolean }> {
     if (typeof args.projectId === 'string' && args.projectId) {
       return { id: args.projectId };
     }
@@ -511,9 +514,17 @@ export class TimesheetMCPServer {
     const named = typeof args.project === 'string' ? args.project.trim() : '';
     const described = !named && typeof args.description === 'string' ? args.description.trim() : '';
     const name = named || described;
-    const unnamed = { refusal: `No project was named. ${nothing} Ask the user which project, then pass its name in \`project\`.` };
+    const unnamed = `No project was named. ${nothing} Ask the user which project, then pass its name in \`project\`.`;
+    // An account without active projects, as a new one is, has none to ask about: the refusal
+    // says so, and that the way on is to create the project
+    const refuse = async (refusal: string) => {
+      const page = await client.projects.search({ status: 'active', limit: 1 });
+      return (page.params?.count ?? page.items.length) === 0
+        ? { refusal: describeNoProjects(named, nothing), noProjects: true }
+        : { refusal };
+    };
     if (!name) {
-      return unnamed;
+      return refuse(unnamed);
     }
     const search: ProjectSearch = async (query) => {
       const page = await client.projects.search({ search: query, status: 'active', sort: 'alpha', order: 'asc', limit: 50 });
@@ -523,22 +534,29 @@ export class TimesheetMCPServer {
       };
     };
     const match = await resolveProject(search, name);
+    // A search that found something shows that the account has projects
+    const found = 'project' in match || match.candidates.length > 0;
     if (described) {
-      return 'project' in match && projectKey(match.project.title) === projectKey(described)
-        ? { id: match.project.id, descriptionIsProject: true }
-        : unnamed;
+      if ('project' in match && projectKey(match.project.title) === projectKey(described)) {
+        return { id: match.project.id, descriptionIsProject: true };
+      }
+      return found ? { refusal: unnamed } : refuse(unnamed);
     }
-    return 'project' in match
-      ? { id: match.project.id }
-      : { refusal: describeUnresolvedProject(name, match.candidates, match.more, nothing) };
+    if ('project' in match) {
+      return { id: match.project.id };
+    }
+    const unresolved = describeUnresolvedProject(name, match.candidates, match.more, nothing);
+    return found ? { refusal: unresolved } : refuse(unresolved);
   }
 
   /**
-   * The result of a timer_start that started nothing: an error for the model, with the reason, and
-   * the timer as it is for the widget, which shows the running timer or the project picker.
+   * The result of a timer_start that started nothing: the reason for the model, and the timer as
+   * it is, so the widget shows the running timer or the project picker. No error: the model asks
+   * the user and calls again (see formatTimerRefusal).
    * `reason` is why the project was not settled; without one, the running timer is the reason.
+   * `pickable` is false when the account has no project the user could pick in the card.
    */
-  private async timerNotStarted(reason: string, running?: any, projectId?: string) {
+  private async timerNotStarted(reason: string, running?: any, projectId?: string, pickable = true) {
     const [timer, userData] = await Promise.all([
       running ?? this.getClient().timer.get().catch(() => undefined),
       this.getProfileAndSettings(),
@@ -555,11 +573,12 @@ export class TimesheetMCPServer {
           : 'No second timer was started. Ask the user whether to stop it first, then call timer_stop and timer_start.';
       }
       lines.push(`A timer is already ${timer.status}${on}${since}. ${next}`);
-    } else if (reason) {
+    } else if (reason && pickable) {
       lines.push('Where the timer card is shown, the user can also pick the project in it.');
     }
     return formatTimerRefusal(lines.join('\n') || 'No timer was started.',
-      timer ? this.formatCompleteTimerData(timer) : undefined, userData.profile, userData.settings);
+      timer ? this.formatCompleteTimerData(timer) : undefined, reason ? 'project' : 'running',
+      userData.profile, userData.settings);
   }
 
   private async handleTimerStop(args: any) {

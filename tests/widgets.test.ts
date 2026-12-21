@@ -3,7 +3,7 @@ import {
   applyToolUiMeta,
   calendarDate,
   formatTimerRefusal,
-  TIMER_META_KEY,
+  NOTICE_META_KEY,
   TOOL_META_KEY,
   exportFormat,
   formatExportResultResponse,
@@ -645,23 +645,24 @@ describe('timer results name their tool for the widget', () => {
 describe('a timer_start that started nothing', () => {
   const running = { status: 'running', duration: 60, task: { id: 't1', project: { id: 'p1', title: 'FirstReply' } } };
 
-  test('is an error for the model and carries the timer for the widget', () => {
+  test('is no error: the text says why, the timer as it is comes with a notice', () => {
     const before = Date.now();
-    const result = formatTimerRefusal('A timer is already running on FirstReply (ID: p1).', running, PROFILE, SETTINGS) as any;
-    expect(result.isError).toBe(true);
+    const result = formatTimerRefusal('A timer is already running on FirstReply (ID: p1).', running, 'running', PROFILE, SETTINGS) as any;
+    expect(result.isError).toBeUndefined();
     expect(result.content).toEqual([{ type: 'text', text: 'A timer is already running on FirstReply (ID: p1).' }]);
-    // No structured content: nothing was started, so there is no timer result to check
-    expect(result.structuredContent).toBeUndefined();
-    expect(result._meta[TIMER_META_KEY]).toEqual(running);
+    // The output schema of timer_start asks for the timer on every result that is no error
+    expect(result.structuredContent).toEqual(running);
+    expect(result._meta[NOTICE_META_KEY]).toBe('running');
     expect(result._meta[TOOL_META_KEY]).toBe('timer_start');
     expect(result._meta[OBSERVED_AT_META_KEY]).toBeGreaterThanOrEqual(before);
     expect(result._meta[PROFILE_META_KEY]).toEqual(PROFILE);
   });
 
-  test('without a timer to show, the widget gets none and is not dated', () => {
-    const result = formatTimerRefusal('No timer was started.', undefined) as any;
+  test('without a timer to return it is an error, and is not dated', () => {
+    const result = formatTimerRefusal('No timer was started.', undefined, 'project') as any;
     expect(result.isError).toBe(true);
-    expect(result._meta[TIMER_META_KEY]).toBeUndefined();
+    expect(result.structuredContent).toBeUndefined();
+    expect(result._meta[NOTICE_META_KEY]).toBe('project');
     expect(result._meta[OBSERVED_AT_META_KEY]).toBeUndefined();
   });
 });

@@ -1,5 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 import {
+  describeNoProjects,
   describeUnresolvedProject,
   pickProject,
   projectKey,
@@ -145,5 +146,18 @@ describe('what the model reads when the name settles on no project', () => {
     const text = describeUnresolvedProject('client', many, false, 'No timer was started.');
     expect(text.match(/^- /gm)).toHaveLength(10);
     expect(text).toMatch(/More projects match than are listed here\./);
+  });
+
+  test('an account without projects: offer to create the one that was named', () => {
+    const text = describeNoProjects('Acme', 'No timer was started.');
+    expect(text).toBe(
+      'The account has no active projects, so "Acme" matches none. No timer was started. '
+        + 'Ask the user whether to create "Acme": project_create creates it, then call again with its projectId.'
+    );
+  });
+
+  test('an account without projects and no name: ask what to call the first one', () => {
+    const text = describeNoProjects('', 'No time entry was added.');
+    expect(text).toMatch(/^The account has no active projects\. No time entry was added\. Ask the user what to call their first project: project_create/);
   });
 });

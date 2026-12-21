@@ -133,8 +133,8 @@ export function DataProvider({
 }) {
   const timerOps = useTimerOperations();
   const projectOps = useProjectOperations();
-  // A timer_start that started nothing is an error result that carries the timer as it is: the
-  // card then shows the timer that already runs, or the project picker, in place of a failure.
+  // A timer_start that started nothing returns the timer as it is: the card then shows the timer
+  // that already runs, or the project picker. Older servers sent it on an error result.
   const refusedTimer = useToolMeta<ExtendedTimer>(TIMER_META_KEY);
   const pushed = useToolOutput<ExtendedTimer>() ?? refusedTimer ?? null;
   const pushedStoppedTask = useToolMeta<TimerTask>(STOPPED_TASK_META_KEY);

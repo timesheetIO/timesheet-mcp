@@ -10,10 +10,10 @@
  */
 
 import {useCallback, useMemo} from 'react';
-import {useCallTool} from '../hooks';
+import {ToolCallError, useCallTool} from '../hooks';
 import type {Timer, Task, Project, Team} from '@timesheet/sdk';
 import type {TimerTask} from './types';
-import {publishSnapshot, snapshotFromResult, STOPPED_TASK_META_KEY, type TimerSnapshot} from './timer-sync';
+import {NOTICE_META_KEY, publishSnapshot, snapshotFromResult, STOPPED_TASK_META_KEY, type TimerSnapshot} from './timer-sync';
 
 /**
  * Timer Operations
@@ -96,6 +96,11 @@ export function useTimerOperations() {
   const start = useCallback(
     async (params: TimerStartParams): Promise<TimerResponse> => {
       const result = await callTimerTool('timer_start', params);
+      // Nothing was started, such as when a timer already runs: the result is that timer and no
+      // error, so it is refused here, or the card would report a start that did not happen
+      if (result?._meta?.[NOTICE_META_KEY]) {
+        throw new ToolCallError('timer_start', result);
+      }
       return result?.structuredContent;
     },
     [callTimerTool]

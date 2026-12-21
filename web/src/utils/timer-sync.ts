@@ -11,8 +11,13 @@ import type {ExtendedTimer, TimerTask} from './types';
 /** UI-only _meta keys of timer results (mcp-app-helpers.ts on the server) */
 export const STOPPED_TASK_META_KEY = 'timesheet/stoppedTask';
 export const OBSERVED_AT_META_KEY = 'timesheet/observedAt';
-/** On an error result of timer_start: the timer as it is, since nothing was started */
+/**
+ * Results of older servers, which a host shows again with this widget: on the error result of a
+ * timer_start that started nothing, the timer as it is. It is the structured content now.
+ */
 export const TIMER_META_KEY = 'timesheet/timer';
+/** On a timer_start that started nothing: why. The timer in the result is the one that was there. */
+export const NOTICE_META_KEY = 'timesheet/notice';
 const PROFILE_META_KEY = 'timesheet/profile';
 
 export interface TimerSnapshot {
